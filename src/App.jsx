@@ -359,7 +359,7 @@ export default function App({ initialPage = null }) {
             <div className="dk-container page">
             {/* A job board opens on the search and the list; the result count sits above the table. The heading
                 stays for screen readers and the page outline. */}
-            <h1 className="dk-visually-hidden">The most comprehensive quant job board</h1>
+            <h1 className="dk-visually-hidden">Quant jobs at hedge funds and trading firms</h1>
             <form className="job-search" role="search" onSubmit={(e) => e.preventDefault()}>
               <div className="job-search__field">
                 <label htmlFor="job-q" className="job-search__label">What</label>
