@@ -186,12 +186,19 @@ export function SiteFooter({ current, dataset = current }) {
             ))}
           </ul>
         </nav>
-        {/* Kadoa leads the line: the data here is already free, so the offer is everything else, built to order. */}
-        <p className="dk-footer-meta">
-          Built by <a href="https://www.kadoa.com/">Kadoa</a>, the web data layer for finance{"\u00a0"}·{" "}
-          <a href={`https://www.kadoa.com/contact/sales?${new URLSearchParams({ ref: "sample", cta: "microsite-footer", ...(dataset ? { dataset } : {}) })}`}>Get a custom web dataset</a>
-          {"\u00a0"}· <a href="https://www.kadoa.com/datasets">All open datasets</a>
-        </p>
+        {/* Who runs the sites, then the utility links: on wide screens the owner sits left and the links right. */}
+        <div className="dk-footer-meta">
+          <p>Built by <a href="https://www.kadoa.com/">Kadoa</a>, the web data layer for finance</p>
+          <nav aria-label="Kadoa">
+            <ul>
+              <li><a href="https://www.kadoa.com/datasets">All open datasets</a></li>
+              <li>
+                <a href={`https://www.kadoa.com/contact/sales?${new URLSearchParams({ ref: "sample", cta: "microsite-footer", ...(dataset ? { dataset } : {}) })}`}>Get a custom web dataset</a>
+              </li>
+              <li><a href="https://www.linkedin.com/company/kadoa">LinkedIn</a></li>
+            </ul>
+          </nav>
+        </div>
       </div>
     </footer>
   );
