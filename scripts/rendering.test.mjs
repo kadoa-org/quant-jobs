@@ -46,15 +46,24 @@ for (const file of ['tech-stack.html', 'locations.html', 'internships.html', 'st
 // in the rendered page is the audited series, including the firms grouped in the chart.
 const longevity = read('posting-longevity.html');
 assert.match(read('insights.html'), /href="\/quant\/posting-longevity"/);
-const csv = longevity.match(/href="\/quant\/([^"]+\.csv)"/)[1];
-const counts = read(csv).trim().split(/\r?\n/).slice(1).map(line => line.split(',').slice(1).map(Number));
-assert.equal(counts.length, 37);
+const [csv, broad] = [...longevity.matchAll(/href="\/quant\/([^"]+\.csv)"/g)].map(match => match[1]);
+const broadCounts = new Map(read(broad).trim().split(/\r?\n/).slice(1).map(line => {
+  const [firm, ...values] = line.split(',');
+  return [firm, values.map(Number)];
+}));
+const counts = read(csv).trim().split(/\r?\n/).slice(1).map(line => {
+  const [firm, ...values] = line.split(',');
+  const row = values.map(Number);
+  assert(row.every((value, i) => value <= broadCounts.get(firm)[i]), 'filtered counts must be a subset of the broader cohort');
+  return row;
+});
+assert.equal(counts.length, 29);
 for (const row of counts) {
   assert.equal(row.length, 9);
   assert(row.every((n, i) => Number.isInteger(n) && n >= 0 && (!i || n <= row[i - 1])));
 }
 const totals = counts[0].map((_, i) => counts.reduce((n, row) => n + row[i], 0));
-assert.deepEqual(totals, [1063, 991, 927, 892, 856, 809, 770, 723, 671]);
+assert.deepEqual(totals, [477, 463, 435, 418, 411, 396, 379, 362, 339]);
 const overall = longevity.split('<tbody>')[1].split('</tr>')[0];
 assert.deepEqual(overall.match(/\d+%/g), totals.slice(1).map(n => Math.round(100 * n / totals[0]) + '%'));
 

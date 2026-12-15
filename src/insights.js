@@ -3,8 +3,8 @@
 export const LONGEVITY = {
   view: "longevity",
   path: "posting-longevity",
-  title: "How long do quant job postings stay online?",
-  summary: "Weekly visibility of quant and tech job ads at 37 firms.",
+  title: "How long do job postings stay online at hedge funds and trading firms?",
+  summary: "Eight weeks of quant, trading and related technology roles at 29 firms.",
 };
 
 export const INSIGHTS = [

@@ -33,7 +33,7 @@ export function LongevityBanner() {
         <strong className="dk-phase__tag">New</strong>
         <span><span className="dk-phase__label">Insight: </span>
           <a className="dk-link" href={import.meta.env.BASE_URL + LONGEVITY.path}>
-            {percent(lastShare(all))} of ads appeared in all 8 weeks
+            {percent(lastShare(all))} of quant and trading ads appeared in all 8 weeks
           </a>
         </span>
       </p>
@@ -111,7 +111,7 @@ export default function PostingLongevity() {
     <div className="dk-container page longevity">
       <h1 className="dk-h1">{LONGEVITY.title}</h1>
       <p className="page-lede">
-        We tracked {number(all.ads)} quant and tech job ads first seen at {firms.length} firms from July to September 2026.
+        We tracked {number(all.ads)} ads for quant, trading and related technology roles first seen at {firms.length} firms from July to September 2026.
         {" "}{percent(all.weeks[3] / all.ads)} appeared in each of the first four weeks and {percent(lastShare(all))} in all eight.
       </p>
       <ChartCard
@@ -122,21 +122,30 @@ export default function PostingLongevity() {
           { label: "Chart", content: <Heatmap /> },
           { label: "Tabular data", short: "Table", content: <FirmTable />, scroll: true },
           { label: "Download", content: (
-            <a className="dk-link" href={import.meta.env.BASE_URL + "charts/posting-longevity.csv"} download="quant-job-postings-q3-2026.csv">
-              Download weekly counts for all {firms.length} firms (CSV)
-            </a>
+            <ul className="space-y-4">
+              <li>
+                <a className="dk-link" href={import.meta.env.BASE_URL + "charts/posting-longevity.csv"} download="quant-job-postings-q3-2026.csv">
+                  Weekly counts for all {firms.length} firms in the chart (CSV)
+                </a>
+              </li>
+              <li>
+                <a className="dk-link" href={import.meta.env.BASE_URL + "charts/posting-longevity-broad.csv"} download="broader-job-postings-q3-2026.csv">
+                  Broader sample including asset managers and general tech roles (CSV)
+                </a>
+              </li>
+            </ul>
           ) },
         ]}
       />
       <section className="longevity-notes">
         <h2>About the data</h2>
         <ul>
-          <li>We tracked quant, engineering and data roles by posting ID or URL and excluded internships.</li>
-          <li>Week one starts seven days after an ad first appeared in the archive, which can be later than its original posting date.</li>
-          <li>An ad had to appear at least once each week. A missed week ended its run, even if it came back.</li>
+          <li>We included hedge funds and proprietary trading firms, including market makers. We excluded firms classified as asset managers.</li>
+          <li>The title or duties had to link the role to trading, investment research or the systems behind them. We excluded internships, corporate IT and general support roles.</li>
+          <li>Week one starts seven days after we first saw an ad. Its posting ID or URL had to appear at least once each week to stay in the count.</li>
           <li>We excluded feeds with large gaps, signs of a listing cap or no changes for four weeks.</li>
-          <li>The chart groups firms with fewer than ten ads. Each ad counts equally, so larger firms have more influence.</li>
-          <li>Ads can stay up between hiring rounds or cover several openings. We can’t tell when someone was hired.</li>
+          <li>Each ad counts equally. The chart groups firms with fewer than ten ads and the table lists them individually.</li>
+          <li>Ads can disappear and return or cover several openings. Their visibility can’t tell us when someone was hired.</li>
           <li>Source: <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/commits/c50d1b749dce69719dfa21dcae06b73cd864f6df/public/data/jobs.json">Kadoa’s archive of employer career pages</a>.</li>
         </ul>
       </section>
