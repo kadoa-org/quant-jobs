@@ -33,7 +33,7 @@ export function LongevityBanner() {
         <strong className="dk-phase__tag">New</strong>
         <span><span className="dk-phase__label">Insight: </span>
           <a className="dk-link" href={import.meta.env.BASE_URL + LONGEVITY.path}>
-            {percent(lastShare(all))} of quant and trading ads appeared in all 8 weeks
+            {percent(lastShare(all))} of tracked ads appeared in all 8 weeks
           </a>
         </span>
       </p>
@@ -111,12 +111,12 @@ export default function PostingLongevity() {
     <div className="dk-container page longevity">
       <h1 className="dk-h1">{LONGEVITY.title}</h1>
       <p className="page-lede">
-        We tracked {number(all.ads)} ads for quant, trading and related technology roles first seen at {firms.length} firms from July to September 2026.
-        {" "}{percent(all.weeks[3] / all.ads)} appeared in each of the first four weeks and {percent(lastShare(all))} in all eight.
+        We tracked {number(all.ads)} job ads first seen between July and September 2026 across {firms.length} firms.
+        {" "}Of these, {percent(all.weeks[3] / all.ads)} appeared in each of the first four weeks and {number(all.weeks.at(-1))} ({percent(lastShare(all))}) in all eight.
       </p>
       <ChartCard
         id="weekly-visibility"
-        title="Job ads by firm and week"
+        title="Quant, trading and related technology roles by firm"
         description="Each column shows the share of ads seen every week up to that point."
         tabs={[
           { label: "Chart", content: <Heatmap /> },
