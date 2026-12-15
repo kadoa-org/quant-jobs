@@ -792,6 +792,7 @@ const CITY_GEO = {
   Montreal: { region: "QC", country: "CA" },
   Montréal: { locality: "Montreal", region: "QC", country: "CA" },
   Toronto: { region: "ON", country: "CA" },
+  Montevideo: { country: "UY" },
   Warsaw: { country: "PL" },
   Tokyo: { country: "JP" },
   Dubai: { country: "AE" },
