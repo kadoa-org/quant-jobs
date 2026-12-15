@@ -7,7 +7,7 @@ const METHODS = [
   {
     title: "Limits",
     body: [
-      "The board updates once a day, so a new job can take a day to show up.",
+      "We refresh the board daily. Some firms’ feeds update less often, so openings and closures can take several days to appear.",
       "It covers only the firms listed, and some roles are never posted publicly.",
       "Tags come from a language model and can be wrong. Check the original posting before relying on one.",
     ],
@@ -39,10 +39,10 @@ export default function AboutPage() {
           { name: "GitHub", href: "https://github.com/", what: "Firms' public code, for the Open source page" },
         ]}
         steps={[
-          { title: "Monitor", text: "Kadoa checks each firm's careers page for new jobs every day." },
+          { title: "Monitor", text: "Kadoa collects listings from firms’ careers pages. Each job page shows the date of the source snapshot." },
           { title: "Extract", text: "It pulls the title, location, salary and full text of every posting." },
           { title: "Classify", text: "Each job is tagged with its role, seniority and tech stack." },
-          { title: "Publish", text: "The board and dataset update, and jobs a firm takes down are removed." },
+          { title: "Publish", text: "We withhold empty, paused and failed feeds and snapshots older than 14 days. For supported Ashby, Greenhouse and Lever links, we check missing ads directly before removing them." },
         ]}
         methods={METHODS}
         corrections={

@@ -31,7 +31,8 @@ assert(seed(home).data.jobs.length > 0);
 const firmPage = read('firm/qube-rt-qrt/index.html');
 assert.match(firmPage, /href="\/quant\/location\/london"/, "firm page links its city pages");
 assert.match(firmPage, /href="\/quant\/quant-[a-z-]+-jobs"/, "firm page links its role pages");
-const aJob = fs.readdirSync(new URL('job/', root))[0];
+const listings = JSON.parse(read('data/jobs.json'));
+const aJob = listings.find(j => j.slug && j.datePosted && j.locations?.length)?.slug;
 const jobPage = read(`job/${aJob}/index.html`);
 assert.match(jobPage, /href="\/quant\/firm\/[a-z0-9-]+"/, "job page links its firm page");
 assert.match(jobPage, /"@type":"BreadcrumbList"/, "job page carries breadcrumb data");
@@ -75,10 +76,20 @@ assert.equal((aiPage.match(/class="ai-chart ai-wide"/g) || []).length, 5, "each 
 const detail = read('stacks/firm/jane-street/index.html');
 assert.equal(seed(detail).pathname, '/quant/stacks/firm/jane-street');
 assert(/1 firm and \d+ open jobs/.test(detail.replace(/<[^>]*>/g, "")), "firm detail is already filtered before hydration");
-const jobDir = fs.readdirSync(new URL('job/', root))[0];
-const job = read(`job/${jobDir}/index.html`);
-assert.match(job, /JobPosting/);
-assert(!job.includes('id="page-data"'), 'standalone job details keep their existing rendering');
+assert.match(jobPage, /JobPosting/);
+assert.match(jobPage, /Source snapshot/);
+assert(!jobPage.includes('id="page-data"'), 'standalone job details keep their existing rendering');
+const sitemap = read('sitemap-jobs.xml');
+const search = new Set(JSON.parse(read('data/search.json')).map(item => item.href));
+const live = new Set(listings.map(j => j.slug));
+for (const {slug} of JSON.parse(read('data/removed.json'))) {
+  assert(!live.has(slug) && !publishedJobs.has(slug), 'removed listing still in board data');
+  assert(!sitemap.includes('/job/' + slug) && !search.has('/quant/job/' + slug), 'removed listing still discoverable');
+  const notice = read(`job/${slug}/index.html`);
+  assert.match(notice, /no longer available on Quant Jobs/);
+  assert.doesNotMatch(notice, /JobPosting|Apply now|name="robots" content="index/);
+  assert.match(notice, /name="robots" content="noindex"/);
+}
 console.log('Quant rendering: real jobs, route-specific stacks and standalone job pages verified');
 
 // These public city URLs must survive changes in daily posting and firm counts.
@@ -87,5 +98,5 @@ for (const slug of ['new-york', 'london', 'singapore', 'hong-kong', 'chicago', '
   assert.match(html, /<table/);
   assert.ok(html.includes(`https://www.kadoa.com/quant/location/${slug}`));
 }
-const miamiJobs = JSON.parse(fs.readFileSync(new URL('../public/data/jobs.json', import.meta.url), 'utf8')).filter(job => job.locations?.includes('Miami'));
+const miamiJobs = listings.filter(job => job.locations?.includes('Miami'));
 assert.ok(read('location/miami/index.html').includes(`${miamiJobs.length} postings`), 'Miami must show current published posting counts');

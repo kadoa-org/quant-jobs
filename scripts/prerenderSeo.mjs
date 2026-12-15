@@ -196,7 +196,7 @@ const siteFooter = `<footer class="dk-footer">
 
 // `crumbs` is the trail above the h1 as [href, label] pairs, the page itself last and unlinked. It is also emitted as
 // BreadcrumbList structured data, so search results show the trail instead of the raw URL.
-function page({ pathname, title, description, jsonLd, h1, intro, bodyHtml, navHtml = seoNav, showCrumbs = true, crumbs = null, ogImage = "screenshot.png" }) {
+function page({ pathname, noindex = false, title, description, jsonLd, h1, intro, bodyHtml, navHtml = seoNav, showCrumbs = true, crumbs = null, ogImage = "screenshot.png" }) {
   const trail = crumbs ?? [[PREFIX, "Quant Jobs"], [null, h1]];
   const breadcrumbLd = {
     "@context": "https://schema.org",
@@ -218,7 +218,7 @@ function page({ pathname, title, description, jsonLd, h1, intro, bodyHtml, navHt
 <link rel="icon" type="image/svg+xml" href="${PREFIX}/favicon.svg" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}" />
-<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="robots" content="${noindex ? "noindex" : "index, follow, max-image-preview:large"}" />
 <link rel="canonical" href="${url}" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="Quant Jobs" />
@@ -359,10 +359,11 @@ const plainText = (html) =>
     .replace(/&gt;/g, ">")
     .replace(/\s+/g, " ")
     .trim();
-function write(pathname, html) {
+function write(pathname, html, { index = true } = {}) {
   const dir = path.join(DIST, pathname.slice(1));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.html"), html);
+  if (!index) return;
   written.push(pathname);
   const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html);
   if (h1) headings.set(pathname, plainText(h1[1]));
@@ -635,7 +636,7 @@ ${kitTable(
 // pages are eligible for Google for Jobs — the one jobs SERP surface not owned
 // by LinkedIn/Indeed, and one that REQUIRES the full description in markup.
 // "Apply now" hands off to the firm's original posting. Pages regenerate from
-// live data daily, so expired postings drop out (404) automatically.
+// the current export. Recent removals get an unindexed notice below.
 
 const descriptions = (() => {
   const p = path.join(DIST, "data", "job-descriptions.json");
@@ -917,6 +918,7 @@ for (const j of jobs) {
     WORK_MODE_LABEL[j.workMode],
     j.salary ? `$${Math.round(j.salary / 1000)}k` : null,
     j.datePosted ? `Posted ${govDate(j.datePosted)}` : null,
+    j.sourceDate ? `Source snapshot ${govDate(j.sourceDate)}` : null,
   ].filter(Boolean);
 
   // JobPosting structured data. Google requires datePosted AND a location
@@ -968,7 +970,7 @@ for (const j of jobs) {
     page({
       pathname: `/job/${j.slug}`,
       title: `${j.jobTitle} at ${j.firmName}${locStr ? ` – ${(j.locations || [])[0]}` : ""} | Quant Jobs`,
-      description: `${j.jobTitle} at ${j.firmName}${locStr ? ` (${locStr})` : ""}. Live posting aggregated from the firm's careers page — apply directly. One of ${jobs.length.toLocaleString()} open quant roles tracked daily.`,
+      description: `${j.jobTitle} at ${j.firmName}${locStr ? ` (${locStr})` : ""}. From the firm's careers page. Check availability with the employer. One of ${jobs.length.toLocaleString()} open quant roles tracked daily.`,
       jsonLd,
       h1: j.jobTitle,
       crumbs: [[PREFIX, "Quant Jobs"], [`${PREFIX}/firm/${firmSlugify(j.firmName)}`, `${j.firmName} careers`], [null, j.jobTitle]],
@@ -1059,10 +1061,13 @@ for (const f of ranked) {
   const topRoles = [...f.roles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   const cities = [...f.locs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const newest = linkable[0]?.datePosted;
+  const dates = [...new Set(f.jobs.map(j => j.sourceDate).filter(Boolean))].sort();
+  const snapshot = dates.length > 1 ? `Source snapshots from ${govDate(dates[0])} to ${govDate(dates.at(-1))}.`
+    : dates.length ? `Source snapshot from ${govDate(dates[0])}.` : "";
 
   const headlines = keyFigures(
     [
-      { label: "Open roles", value: String(f.count), note: `${typeLabel}, live today` },
+      { label: "Open roles", value: String(f.count), note: typeLabel },
       dated.length
         ? { label: "Posted in the last 30 days", value: String(fresh), note: `${Math.round((fresh / f.count) * 100)}% of open roles` }
         : { label: "Posted in the last 30 days", value: "Not published", note: "The firm's postings carry no date" },
@@ -1078,8 +1083,8 @@ for (const f of ranked) {
       },
     ],
     newest
-      ? `Newest role posted ${govDate(newest)}. Counts come from the firm's own job postings, checked daily.`
-      : "Counts come from the firm's own job postings, checked daily. The firm does not publish posting dates.",
+      ? `Newest role posted ${govDate(newest)}. ${snapshot}`
+      : `The firm does not publish posting dates. ${snapshot}`,
   );
   // Internships get their own section: "<firm> internship" and "<firm> quant internship" are common searches that
   // landed on these pages without the word appearing anywhere. Intern pay is shown where the posting prints it.
@@ -1125,10 +1130,10 @@ for (const f of ranked) {
     page({
       pathname: `/firm/${f.slug}`,
       title: `${f.name} Careers: ${f.count} Open Quant Job${f.count === 1 ? "" : "s"} (${monthYear}) | Quant Jobs`,
-      description: `${f.name} is hiring for ${plural(f.count, "role")}${where ? ` in ${where}` : ""}: ${roleCounts}.${interns.length ? ` ${plural(interns.length, "internship")}.` : ""} ${dated.length ? `${fresh} posted in the last 30 days` : "Live roles"}${medianPay ? `, median disclosed base ${kFmt(medianPay)}` : ""}. Updated daily.`,
+      description: `${f.name} is hiring for ${plural(f.count, "role")}${where ? ` in ${where}` : ""}: ${roleCounts}.${interns.length ? ` ${plural(interns.length, "internship")}.` : ""} ${dated.length ? `${fresh} posted in the last 30 days` : "Live roles"}${medianPay ? `, median disclosed base ${kFmt(medianPay)}` : ""}. ${snapshot}`,
       jsonLd: datasetLd(`${f.name} open quant roles`, `${f.count} open roles at ${f.name}.`, `${BASE}/firm/${f.slug}`),
       h1: `${f.name} careers`,
-      intro: `Every open role at ${esc(f.name)}, from its own careers pages, with its internships and the pay its postings disclose. Updated daily. <a href="${PREFIX}/hiring">Compare all firms hiring</a>`,
+      intro: `Roles listed on ${esc(f.name)}’s careers pages, including internships and disclosed pay. <a href="${PREFIX}/hiring">Compare all firms hiring</a>`,
       bodyHtml: `${headlines}
 ${summary}
 ${internSection}
@@ -1142,6 +1147,28 @@ ${internSection}
   firmPages++;
 }
 console.log(`firm pages: ${firmPages}`);
+
+// Bookmarks can outlive a posting. A removed job has no Apply link, JobPosting
+// schema, search entry or sitemap entry. The exporter drops notices after 30 days.
+const removed = JSON.parse(fs.readFileSync(path.join(DIST, "data/removed.json"), "utf8"));
+const currentSlugs = new Set(jobs.map(j => j.slug));
+for (const { slug, jobTitle, firmName } of removed) {
+  if (!/^[a-z0-9-]+$/.test(slug) || currentSlugs.has(slug)) continue;
+  const firm = `/firm/${firmSlugify(firmName)}`;
+  const pathname = `/job/${slug}`;
+  const next = written.includes(firm)
+    ? `<a class="dk-btn seo-apply" href="${PREFIX}${firm}">View other jobs at ${esc(firmName)}</a>`
+    : `<a class="dk-btn seo-apply" href="${PREFIX}/">Browse quant jobs</a>`;
+  write(pathname, page({
+    pathname,
+    noindex: true,
+    title: `${jobTitle} at ${firmName} | Listing unavailable`,
+    description: `This listing at ${firmName} is no longer available on Quant Jobs.`,
+    h1: jobTitle,
+    intro: `This listing at ${esc(firmName)} is no longer available on Quant Jobs.`,
+    bodyHtml: `<p>${next}</p>`,
+  }), { index: false });
+}
 
 // ── insights-page nav (used by /open-source and /internships) ────────────────
 // The SPA's tabs, with Insights selected: it links to the /insights overview.

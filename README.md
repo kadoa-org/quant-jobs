@@ -4,7 +4,7 @@
 
 [![The Quant Jobs board: open roles at hedge funds, prop trading firms and market makers, with filters](public/screenshot.png)](https://www.kadoa.com/quant)
 
-Quant jobs at hedge funds and trading firms. Every open quant role at 70+ hedge funds, prop trading firms, market makers and asset managers, collected daily from their careers pages.
+Quant jobs at hedge funds and trading firms. The board refreshes daily from employer career pages. Each listing’s `sourceDate` records the source snapshot date. Some sources update less often than the board.
 
 ## What is in it
 

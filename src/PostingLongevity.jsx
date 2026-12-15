@@ -153,7 +153,7 @@ export default function PostingLongevity() {
           <li>We left out feeds with gaps or listing caps. Listings at <FirmLink firm="Citadel" /> and <FirmLink firm="Optiver" /> dropped sharply between checks. Citadel Securities was tracked separately.</li>
           <li>We also excluded feeds that showed no changes for four weeks, including <FirmLink firm="IMC" />, <FirmLink firm="Five Rings Capital" /> and <FirmLink firm="XTX Markets" />.</li>
           <li>Each ad counts equally. The chart groups firms with fewer than ten ads and the table lists them individually.</li>
-          <li>Ads can disappear and return or cover several openings. Their visibility can’t tell us when someone was hired.</li>
+          <li>We counted appearances in the archive. A snapshot can repeat after an employer takes down an ad, so we can’t tell exactly when applications closed or someone was hired.</li>
           <li>Source: <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/commits/c50d1b749dce69719dfa21dcae06b73cd864f6df/public/data/jobs.json">Kadoa’s archive of employer career pages</a>.</li>
         </ul>
       </section>
