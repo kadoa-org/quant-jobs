@@ -1671,6 +1671,7 @@ for (const shell of [
   "stacks.html",
   "internships.html",
   "insights.html",
+  "posting-longevity.html",
   "about.html",
 ]) {
   const p = path.join(DIST, shell);

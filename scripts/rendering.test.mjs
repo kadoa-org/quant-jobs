@@ -36,12 +36,28 @@ const jobPage = read(`job/${aJob}/index.html`);
 assert.match(jobPage, /href="\/quant\/firm\/[a-z0-9-]+"/, "job page links its firm page");
 assert.match(jobPage, /"@type":"BreadcrumbList"/, "job page carries breadcrumb data");
 assert(!home.includes('Explore the data:'), "no injected footer link block");
-for (const file of ['tech-stack.html', 'locations.html', 'internships.html', 'stacks.html']) {
+for (const file of ['tech-stack.html', 'locations.html', 'internships.html', 'stacks.html', 'posting-longevity.html']) {
   const html = read(file);
   assert.match(html, /<h1/);
   assert(!html.includes('seo-shell'), file);
   assert.equal(seed(html).pathname, '/quant/' + file.replace('.html', ''));
 }
+// The historical cohort stays fixed as the live jobs refresh. Check that the CSV linked
+// in the rendered page is the audited series, including the firms grouped in the chart.
+const longevity = read('posting-longevity.html');
+assert.match(read('insights.html'), /href="\/quant\/posting-longevity"/);
+const csv = longevity.match(/href="\/quant\/([^"]+\.csv)"/)[1];
+const counts = read(csv).trim().split(/\r?\n/).slice(1).map(line => line.split(',').slice(1).map(Number));
+assert.equal(counts.length, 37);
+for (const row of counts) {
+  assert.equal(row.length, 9);
+  assert(row.every((n, i) => Number.isInteger(n) && n >= 0 && (!i || n <= row[i - 1])));
+}
+const totals = counts[0].map((_, i) => counts.reduce((n, row) => n + row[i], 0));
+assert.deepEqual(totals, [1063, 991, 927, 892, 856, 809, 770, 723, 671]);
+const overall = longevity.split('<tbody>')[1].split('</tr>')[0];
+assert.deepEqual(overall.match(/\d+%/g), totals.slice(1).map(n => Math.round(100 * n / totals[0]) + '%'));
+
 const aiPage = read('ai-tools/index.html');
 assert.match(aiPage, /<h1[^>]*>AI tools in quant job postings<\/h1>/);
 assert.match(aiPage, /[\d.]+% at prop trading firms, [\d.]+% at asset managers/, "the lede carries the live firm-type shares");

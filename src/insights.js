@@ -1,6 +1,14 @@
 // The insight views, one card each on /insights. `view` is the SPA view a card opens; `path` is its URL under the
 // deploy prefix. Open source and AI tools are prerendered pages outside the SPA, so they have a path and no view.
+export const LONGEVITY = {
+  view: "longevity",
+  path: "posting-longevity",
+  title: "How long do quant job postings stay online?",
+  summary: "Weekly visibility of quant and tech job ads at 37 firms.",
+};
+
 export const INSIGHTS = [
+  LONGEVITY,
   { view: "dashboard", path: "?view=dashboard", title: "Hiring insights", summary: "Roles, seniority, salaries and demand across all firms." },
   { view: "techstack", path: "tech-stack", title: "Tech heatmap", summary: "The languages and tools each firm hires for." },
   { view: "stacks", path: "stacks", title: "Tech stack by firm", summary: "Each firm's stack in layers, from its own job postings." },

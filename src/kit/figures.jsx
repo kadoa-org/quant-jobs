@@ -93,6 +93,7 @@ export function Tabs({ tabs, initial = 0 }) {
               ref={(el) => { refs.current[i] = el; }}
               type="button"
               role="tab"
+              aria-label={t.short ? t.label : undefined}
               id={`${id}-tab-${i}`}
               aria-controls={`${id}-panel-${i}`}
               aria-selected={i === active}

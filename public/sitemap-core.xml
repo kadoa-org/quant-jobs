@@ -48,4 +48,11 @@
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
+  <url>
+    <loc>https://www.kadoa.com/quant/posting-longevity</loc>
+    <image:image>
+      <image:loc>https://www.kadoa.com/quant/og-posting-longevity.png</image:loc>
+      <image:title>How long do quant job postings stay online?</image:title>
+    </image:image>
+  </url>
 </urlset>

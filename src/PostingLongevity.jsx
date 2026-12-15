@@ -1,0 +1,145 @@
+import React, { useState } from "react";
+import { ChartCard, DataTable, FilterSelect } from "./kit";
+import { LONGEVITY } from "./insights";
+import counts from "../public/charts/posting-longevity.csv?raw";
+import "./posting-longevity.css";
+
+// Frozen Q3 cohort. Each weekly count includes only IDs seen in every window so far.
+// The chart and the download use the same fixed, unquoted CSV.
+const firms = counts.trim().split(/\r?\n/).slice(1).map((line) => {
+  const [firm, ads, ...weeks] = line.split(",");
+  return { firm, ads: Number(ads), weeks: weeks.map(Number) };
+});
+const sum = (rows, label) => ({
+  firm: `${label} ${rows.length} firms`,
+  ads: rows.reduce((n, r) => n + r.ads, 0),
+  weeks: firms[0].weeks.map((_, i) => rows.reduce((n, r) => n + r.weeks[i], 0)),
+});
+const all = sum(firms, "All");
+const other = sum(firms.filter((r) => r.ads < 10), "Other");
+const lastShare = (r) => r.weeks.at(-1) / r.ads;
+const ranked = firms.filter((r) => r.ads >= 10)
+  .sort((a, b) => lastShare(b) - lastShare(a) || b.ads - a.ads);
+const percent = (fraction) => Math.round(fraction * 100) + "%";
+const number = (n) => n.toLocaleString("en-US");
+const weekOptions = all.weeks.map((_, i) => [String(i), "Week " + (i + 1)]);
+const levels = [0.50, 0.65, 0.80, 0.95];
+
+export function LongevityBanner() {
+  if (new Date().toISOString().slice(0, 10) > "2027-01-15") return null;
+  return (
+    <div className="dk-container">
+      <p className="dk-phase">
+        <strong className="dk-phase__tag">New</strong>
+        <span><span className="dk-phase__label">Insight: </span>
+          <a className="dk-link" href={import.meta.env.BASE_URL + LONGEVITY.path}>
+            {percent(lastShare(all))} of ads appeared in all 8 weeks
+          </a>
+        </span>
+      </p>
+    </div>
+  );
+}
+
+function Heatmap() {
+  return (
+    <table className="longevity-map">
+      <caption className="dk-visually-hidden">Share of ads seen every week through each follow-up week</caption>
+      <thead>
+        <tr>
+          <th scope="col">Firm</th>
+          <th scope="col" className="longevity-n">Ads</th>
+          {weekOptions.map(([i]) => (
+            <th key={i} scope="col"><span className="longevity-week">Week </span>{Number(i) + 1}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {[all, ...ranked, other].map((r) => (
+          <tr key={r.firm}>
+            <th scope="row">
+              {r.firm}
+              <span className="longevity-mobile-n">{number(r.ads)} ads</span>
+            </th>
+            <td className="longevity-n">{number(r.ads)}</td>
+            {r.weeks.map((value, i) => {
+              const share = value / r.ads;
+              const tone = levels.filter((min) => share >= min).length;
+              return (
+                <td key={i} data-tone={tone} title={`${r.firm} · Week ${i + 1} · ${number(value)} of ${number(r.ads)} ads`}>
+                  {percent(share)}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function FirmTable() {
+  const [week, setWeek] = useState("7");
+  const [sort, setSort] = useState({ key: "ads", dir: "desc" });
+  const rows = firms.map(({ firm, ads, weeks }) => ({ firm, ads, seen: weeks[week], share: weeks[week] / ads }));
+  rows.sort((a, b) => {
+    const diff = sort.key === "firm" ? a.firm.localeCompare(b.firm, "en") : a[sort.key] - b[sort.key];
+    return (sort.dir === "asc" ? diff : -diff) || b.ads - a.ads;
+  });
+  function sortBy(key) {
+    const ascending = key === sort.key ? sort.dir === "desc" : key === "firm";
+    setSort({ key, dir: ascending ? "asc" : "desc" });
+  }
+  return (
+    <>
+      <FilterSelect label="Seen every week through" value={week} onChange={setWeek} options={weekOptions} />
+      <DataTable plain rows={rows} rowKey={(r) => r.firm} sort={sort} onSort={sortBy}
+        columns={[
+          { key: "firm", header: "Firm", sortable: true },
+          { key: "ads", header: "Ads", align: "right", sortable: true },
+          { key: "seen", header: "Seen", align: "right", sortable: true,
+            render: (r) => <>{r.seen}<span className="longevity-of"> of {r.ads}</span></> },
+          { key: "share", header: "Share", align: "right", sortable: true, render: (r) => percent(r.share) },
+        ]}
+      />
+    </>
+  );
+}
+
+export default function PostingLongevity() {
+  return (
+    <div className="dk-container page longevity">
+      <h1 className="dk-h1">{LONGEVITY.title}</h1>
+      <p className="page-lede">
+        We tracked {number(all.ads)} quant and tech job ads first seen at {firms.length} firms from July to September 2026.
+        {" "}{percent(all.weeks[3] / all.ads)} appeared in each of the first four weeks and {percent(lastShare(all))} in all eight.
+      </p>
+      <ChartCard
+        id="weekly-visibility"
+        title="Job ads by firm and week"
+        description="Each column shows the share of ads seen every week up to that point."
+        tabs={[
+          { label: "Chart", content: <Heatmap /> },
+          { label: "Tabular data", short: "Table", content: <FirmTable />, scroll: true },
+          { label: "Download", content: (
+            <a className="dk-link" href={import.meta.env.BASE_URL + "charts/posting-longevity.csv"} download="quant-job-postings-q3-2026.csv">
+              Download weekly counts for all {firms.length} firms (CSV)
+            </a>
+          ) },
+        ]}
+      />
+      <section className="longevity-notes">
+        <h2>About the data</h2>
+        <ul>
+          <li>We tracked quant, engineering and data roles by posting ID or URL and excluded internships.</li>
+          <li>Week one starts seven days after an ad first appeared in the archive, which can be later than its original posting date.</li>
+          <li>An ad had to appear at least once each week. A missed week ended its run, even if it came back.</li>
+          <li>We excluded feeds with large gaps, signs of a listing cap or no changes for four weeks.</li>
+          <li>The chart groups firms with fewer than ten ads. Each ad counts equally, so larger firms have more influence.</li>
+          <li>Ads can stay up between hiring rounds or cover several openings. We can’t tell when someone was hired.</li>
+          <li>Source: <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/commits/c50d1b749dce69719dfa21dcae06b73cd864f6df/public/data/jobs.json">Kadoa’s archive of employer career pages</a>.</li>
+        </ul>
+      </section>
+    </div>
+  );
+}

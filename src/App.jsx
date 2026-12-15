@@ -6,7 +6,8 @@ import DataTable from "./DataTable";
 import FilterBar, { FIRM_FILTER_KEYS, JOB_FILTER_KEYS, meetsPay } from "./FilterBar";
 import FirmsTable from "./FirmsTable";
 import InsightsPage from "./InsightsPage";
-import { INSIGHT_VIEWS } from "./insights";
+import PostingLongevity, { LongevityBanner } from "./PostingLongevity";
+import { INSIGHT_VIEWS, LONGEVITY } from "./insights";
 import InternshipsView from "./InternshipsView";
 import { Button, GitHubButton, LiveBadge, NavBar, SiteFooter, SiteHeader } from "./kit";
 import LocationHeatmap from "./LocationHeatmap";
@@ -33,6 +34,7 @@ const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "");
 function viewFromPath(pathname) {
   const p = pathname.replace(/\/$/, "");
   if (p === `${BASE_PATH}/tech-stack` || p === `${BASE_PATH}/heatmap`) return "techstack";
+  if (p === `${BASE_PATH}/${LONGEVITY.path}`) return LONGEVITY.view;
   if (p === `${BASE_PATH}/locations`) return "locations";
   if (p === `${BASE_PATH}/internships`) return "internships";
   if (p === `${BASE_PATH}/insights`) return "insights";
@@ -48,6 +50,7 @@ function viewFromPath(pathname) {
 
 function pathForView(view) {
   if (view === "techstack") return `${BASE_PATH}/tech-stack`;
+  if (view === LONGEVITY.view) return `${BASE_PATH}/${LONGEVITY.path}`;
   if (view === "locations") return `${BASE_PATH}/locations`;
   if (view === "internships") return `${BASE_PATH}/internships`;
   if (view === "insights") return `${BASE_PATH}/insights`;
@@ -92,7 +95,7 @@ function syncUrl(view, filters, selectedFirm, search, where, from, push) {
   // Path-routed views carry their own view; do not duplicate as ?view=.
   // "table" is the bare-URL default, so it is omitted too — and "firms" must
   // now be written explicitly or its URL would render the table instead.
-  if (!["table", "techstack", "locations", "internships", "insights", "about", "stacks"].includes(view)) params.set("view", view);
+  if (!["table", "techstack", LONGEVITY.view, "locations", "internships", "insights", "about", "stacks"].includes(view)) params.set("view", view);
   if (selectedFirm) params.set("firm", selectedFirm);
   for (const [key, values] of Object.entries(filters)) {
     if (values.length > 0) params.set(key, values.join(","));
@@ -345,6 +348,8 @@ export default function App({ initialPage = null }) {
         />
         <TopNav view={view} setView={goView} onFirms={() => setSelectedFirm(null)} />
 
+        {view !== LONGEVITY.view && <LongevityBanner />}
+
         {from === "internships" && view === "table" && (
           <div className="dk-container int-back">
             <button type="button" className="int-backlink" onClick={() => goView("internships")}>
@@ -433,6 +438,7 @@ export default function App({ initialPage = null }) {
               }
             />
           )}
+          {view === LONGEVITY.view && <PostingLongevity />}
           {view === "insights" && <InsightsPage onOpen={goView} />}
           {view === "about" && <AboutPage />}
         </main>

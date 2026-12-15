@@ -6,7 +6,7 @@ export default function InsightsPage({ onOpen }) {
   return (
     <div className="dk-container page">
       <h1 className="dk-h1">Insights</h1>
-      <p className="page-lede">Trends across every open role at the quant firms we track, updated daily.</p>
+      <p className="page-lede">Hiring trends, technology and job postings at the quant firms we track.</p>
       <ul className="insight-cards">
         {INSIGHTS.map((i) => (
           <li key={i.path} className="insight-card">
