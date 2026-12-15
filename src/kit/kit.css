@@ -243,3 +243,17 @@
 .dk-link:focus-visible { outline: 3px solid var(--dk-focus); outline-offset: 0; }
 
 .dk-section { margin-bottom: 36px; }
+
+/* The shell is a flex column. Give the centered container the full available width. */
+.dk-phase-wrap { width: 100%; }
+/* ── Phase banner, under the navigation: a tag and a link to the latest insight. ── */
+.dk-phase { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--dk-rule); font: 400 16px/1.4 var(--dk-font); color: var(--dk-ink); }
+.dk-phase__tag { display: inline-block; margin-right: 10px; padding: 2px 8px; background: #d2e2f1; color: #0c2d4a; font-weight: 400; }
+.dk-phase__text a { color: var(--dk-link); }
+/* Phones: tighter, and the label goes; the message still wraps, since a cut-off link no longer says where it leads.
+   Keep the message short (about 50 characters) so it fits on one or two lines. */
+@media (max-width: 640px) {
+  .dk-phase { padding: 8px 0; font-size: 14px; line-height: 1.45; }
+  .dk-phase__tag { margin-right: 8px; padding: 0 6px; font-size: 13px; }
+  .dk-phase__label { display: none; }
+}

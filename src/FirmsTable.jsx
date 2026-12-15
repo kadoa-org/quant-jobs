@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from "react";
+import { firmSlugify } from "./seoPages";
 import { FIRM_TYPE_LABELS } from "./constants";
 
 // Firms as a ranked, sortable table, like the jobs list it sits next to. The treemap it replaces showed relative
 // size well but made every other question (how many roles exactly, how many new, where, what pay) a hover.
 // Each firm links to its careers page on this site; filters above narrow the table like the jobs list.
 const DAY_MS = 86400000;
-const firmSlug = (name) =>
-  name.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
 const median = (xs) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -40,7 +39,7 @@ export default function FirmsTable({ jobs, filters }) {
       for (const j of list) for (const l of j.locations || []) cities.set(l, (cities.get(l) || 0) + 1);
       return {
         name,
-        slug: firmSlug(name),
+        slug: firmSlugify(name),
         type: FIRM_TYPE_LABELS[list[0].firmType] ?? "Other",
         count: list.length,
         // Firms that publish no posting dates get no "new" figure rather than a misleading zero.

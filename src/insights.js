@@ -4,7 +4,7 @@ export const LONGEVITY = {
   view: "longevity",
   path: "posting-longevity",
   title: "How long do quant job postings stay online?",
-  summary: "Eight weeks of quant, trading and related technology roles at 29 firms.",
+  summary: "We tracked 477 job ads at 29 firms for eight weeks.",
 };
 
 export const INSIGHTS = [

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { ChartCard, DataTable, FilterSelect } from "./kit";
+import { ChartCard, DataTable, FilterSelect, PhaseBanner } from "./kit";
+import { firmSlugify } from "./seoPages";
 import { LONGEVITY } from "./insights";
 import counts from "../public/charts/posting-longevity.csv?raw";
 import "./posting-longevity.css";
@@ -28,16 +29,17 @@ const levels = [0.50, 0.65, 0.80, 0.95];
 export function LongevityBanner() {
   if (new Date().toISOString().slice(0, 10) > "2027-01-15") return null;
   return (
-    <div className="dk-container">
-      <p className="dk-phase">
-        <strong className="dk-phase__tag">New</strong>
-        <span><span className="dk-phase__label">Insight: </span>
-          <a className="dk-link" href={import.meta.env.BASE_URL + LONGEVITY.path}>
-            {percent(lastShare(all))} of tracked ads appeared in all 8 weeks
-          </a>
-        </span>
-      </p>
-    </div>
+    <PhaseBanner label="Insight:" href={import.meta.env.BASE_URL + LONGEVITY.path}>
+      {percent(lastShare(all))} of tracked ads appeared in all 8 weeks
+    </PhaseBanner>
+  );
+}
+
+function FirmLink({ firm }) {
+  return (
+    <a className="dk-link" href={`${import.meta.env.BASE_URL}firm/${firmSlugify(firm)}`}>
+      {firm}<span className="dk-visually-hidden"> job openings</span>
+    </a>
   );
 }
 
@@ -58,7 +60,7 @@ function Heatmap() {
         {[all, ...ranked, other].map((r) => (
           <tr key={r.firm}>
             <th scope="row">
-              {r.firm}
+              {r === all || r === other ? r.firm : <FirmLink firm={r.firm} />}
               <span className="longevity-mobile-n">{number(r.ads)} ads</span>
             </th>
             <td className="longevity-n">{number(r.ads)}</td>
@@ -95,7 +97,7 @@ function FirmTable() {
       <FilterSelect label="Seen every week through" value={week} onChange={setWeek} options={weekOptions} />
       <DataTable plain rows={rows} rowKey={(r) => r.firm} sort={sort} onSort={sortBy}
         columns={[
-          { key: "firm", header: "Firm", sortable: true },
+          { key: "firm", header: "Firm", sortable: true, render: (r) => <FirmLink firm={r.firm} /> },
           { key: "ads", header: "Ads", align: "right", sortable: true },
           { key: "seen", header: "Seen", align: "right", sortable: true,
             render: (r) => <>{r.seen}<span className="longevity-of"> of {r.ads}</span></> },
@@ -124,6 +126,11 @@ export default function PostingLongevity() {
           { label: "Download", content: (
             <ul className="space-y-4">
               <li>
+                <a className="dk-link" href={import.meta.env.BASE_URL + "charts/quant-job-posting-longevity.png"} download>
+                  Full-resolution chart (PNG, 2,560 × 2,018)
+                </a>
+              </li>
+              <li>
                 <a className="dk-link" href={import.meta.env.BASE_URL + "charts/posting-longevity.csv"} download="quant-job-postings-q3-2026.csv">
                   Weekly counts for all {firms.length} firms in the chart (CSV)
                 </a>
@@ -143,7 +150,8 @@ export default function PostingLongevity() {
           <li>We included hedge funds and proprietary trading firms, including market makers. We excluded firms classified as asset managers.</li>
           <li>The title or duties had to link the role to trading, investment research or the systems behind them. We excluded internships, corporate IT and general support roles.</li>
           <li>Week one starts seven days after we first saw an ad. Its posting ID or URL had to appear at least once each week to stay in the count.</li>
-          <li>We excluded feeds with large gaps, signs of a listing cap or no changes for four weeks.</li>
+          <li>We left out feeds with gaps or listing caps. Listings at <FirmLink firm="Citadel" /> and <FirmLink firm="Optiver" /> dropped sharply between checks. Citadel Securities was tracked separately.</li>
+          <li>We also excluded feeds that showed no changes for four weeks, including <FirmLink firm="IMC" />, <FirmLink firm="Five Rings Capital" /> and <FirmLink firm="XTX Markets" />.</li>
           <li>Each ad counts equally. The chart groups firms with fewer than ten ads and the table lists them individually.</li>
           <li>Ads can disappear and return or cover several openings. Their visibility can’t tell us when someone was hired.</li>
           <li>Source: <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/commits/c50d1b749dce69719dfa21dcae06b73cd864f6df/public/data/jobs.json">Kadoa’s archive of employer career pages</a>.</li>

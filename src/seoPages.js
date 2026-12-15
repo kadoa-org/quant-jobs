@@ -1,3 +1,15 @@
+// Firm-page slug derived from the (clean) firm NAME, not job.firmSlug — the
+// latter is polluted with upstream workflow artifacts ("blackrock-template-v2-retry",
+// "mlp-test-2") that would otherwise leak into public URLs.
+export const firmSlugify = (name) =>
+  name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
 // The generated SEO page lists (/tech/<slug>, /location/<slug>, /<role-slug>). The build script writes the pages from
 // them and links to them in context (a firm page's cities and roles), rather than from a block of footer links.
 export const TECHS = [

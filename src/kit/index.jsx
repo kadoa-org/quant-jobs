@@ -304,3 +304,18 @@ export function LiveBadge({ children }) {
     </span>
   );
 }
+
+// The latest insight, directly below the site navigation.
+export function PhaseBanner({ tag = "New", label, href, children }) {
+  return (
+    <div className="dk-container dk-phase-wrap">
+      <p className="dk-phase">
+        <strong className="dk-phase__tag">{tag}</strong>
+        <span className="dk-phase__text">
+          {label && <span className="dk-phase__label">{label} </span>}
+          <a className="dk-link" href={href}>{children}</a>
+        </span>
+      </p>
+    </div>
+  );
+}

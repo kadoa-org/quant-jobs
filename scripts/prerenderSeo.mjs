@@ -31,7 +31,7 @@ import { QUANT_ROLES as BOARD_ROLES, ROLE_LABELS, SENIORITY_LABELS, SENIORITY_OR
 import { rankSkillAreas } from "../src/skillAreas.js";
 // The generated page lists, shared with the app so its "Explore the data" links and the pages stay in step.
 import { INSIGHTS } from "../src/insights.js";
-import { LOCATIONS, ROLES, TECHS } from "../src/seoPages.js";
+import { firmSlugify, LOCATIONS, ROLES, TECHS } from "../src/seoPages.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist", "quant"); // vite outDir (site lives under /quant/)
@@ -94,18 +94,6 @@ const FIRM_TYPE_LABEL = {
 // "Jul 2026"-style freshness stamp for titles. We rebuild daily, so unlike
 // static listicles the month in the title is always actually true.
 const monthYear = new Date().toLocaleString("en-US", { month: "short", year: "numeric" });
-
-// Firm-page slug derived from the (clean) firm NAME, not job.firmSlug — the
-// latter is polluted with upstream workflow artifacts ("blackrock-template-v2-retry",
-// "mlp-test-2") that would otherwise leak into public URLs.
-const firmSlugify = (name) =>
-  name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^\w\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
 
 // Per-firm aggregates, reused by every page.
 const firms = new Map();
