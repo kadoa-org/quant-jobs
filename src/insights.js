@@ -3,8 +3,8 @@
 export const LONGEVITY = {
   view: "longevity",
   path: "posting-longevity",
-  title: "How long do quant job postings stay online?",
-  summary: "We tracked 477 job ads at 29 firms for eight weeks.",
+  title: "How many quant job ads appear eight weeks in a row?",
+  summary: "We tracked 440 job ads at 27 firms for eight weeks.",
 };
 
 export const INSIGHTS = [

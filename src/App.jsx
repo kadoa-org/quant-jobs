@@ -438,7 +438,7 @@ export default function App({ initialPage = null }) {
               }
             />
           )}
-          {view === LONGEVITY.view && <PostingLongevity />}
+          {view === LONGEVITY.view && <PostingLongevity currentFirms={firms} />}
           {view === "insights" && <InsightsPage onOpen={goView} />}
           {view === "about" && <AboutPage />}
         </main>

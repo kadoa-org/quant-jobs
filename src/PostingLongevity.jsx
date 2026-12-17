@@ -35,7 +35,12 @@ export function LongevityBanner() {
   );
 }
 
+// The archive can include firms that no longer have a current jobs page.
+const CurrentFirms = React.createContext([]);
+
 function FirmLink({ firm }) {
+  const current = React.useContext(CurrentFirms);
+  if (!current.some(row => row.firmName === firm)) return firm;
   return (
     <a className="dk-link" href={`${import.meta.env.BASE_URL}firm/${firmSlugify(firm)}`}>
       {firm}<span className="dk-visually-hidden"> job openings</span>
@@ -108,13 +113,21 @@ function FirmTable() {
   );
 }
 
-export default function PostingLongevity() {
+export default function PostingLongevity({ currentFirms }) {
+  return (
+    <CurrentFirms.Provider value={currentFirms}>
+      <LongevityInsight />
+    </CurrentFirms.Provider>
+  );
+}
+
+function LongevityInsight() {
   return (
     <div className="dk-container page longevity">
       <h1 className="dk-h1">{LONGEVITY.title}</h1>
       <p className="page-lede">
-        We tracked {number(all.ads)} job ads first seen between July and September 2026 across {firms.length} firms.
-        {" "}Of these, {percent(all.weeks[3] / all.ads)} appeared in each of the first four weeks and {number(all.weeks.at(-1))} ({percent(lastShare(all))}) in all eight.
+        Of {number(all.ads)} job ads first seen from July to September 2026 at {firms.length} firms, {number(all.weeks.at(-1))} ({percent(lastShare(all))}) appeared in all eight follow-up weeks.
+        {" "}We counted only days when the firm’s listings changed.
       </p>
       <ChartCard
         id="weekly-visibility"
@@ -127,7 +140,7 @@ export default function PostingLongevity() {
             <ul className="space-y-4">
               <li>
                 <a className="dk-link" href={import.meta.env.BASE_URL + "charts/quant-job-posting-longevity.png"} download>
-                  Full-resolution chart (PNG, 2,560 × 2,018)
+                  Full-resolution chart (PNG, 2,560 × 1,870)
                 </a>
               </li>
               <li>
@@ -149,12 +162,13 @@ export default function PostingLongevity() {
         <ul>
           <li>We included hedge funds and proprietary trading firms, including market makers. We excluded firms classified as asset managers.</li>
           <li>The title or duties had to link the role to trading, investment research or the systems behind them. We excluded internships, corporate IT and general support roles.</li>
-          <li>Week one starts seven days after we first saw an ad. Its posting ID or URL had to appear at least once each week to stay in the count.</li>
+          <li>Week one covers days 7–13 after we first saw an ad. We looked for the same posting ID or URL at least once each week through day 62.</li>
+          <li>We skipped snapshots with the same set of posting IDs as the previous one. We left out 37 ads because at least one week had no change to check. This can favor firms that post more often.</li>
           <li>We left out feeds with gaps or listing caps. Listings at <FirmLink firm="Citadel" /> and <FirmLink firm="Optiver" /> dropped sharply between checks. Citadel Securities was tracked separately.</li>
           <li>We also excluded feeds that showed no changes for four weeks, including <FirmLink firm="IMC" />, <FirmLink firm="Five Rings Capital" /> and <FirmLink firm="XTX Markets" />.</li>
           <li>Each ad counts equally. The chart groups firms with fewer than ten ads and the table lists them individually.</li>
-          <li>We counted appearances in the archive. A snapshot can repeat after an employer takes down an ad, so we can’t tell exactly when applications closed or someone was hired.</li>
-          <li>Source: <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/commits/c50d1b749dce69719dfa21dcae06b73cd864f6df/public/data/jobs.json">Kadoa’s archive of employer career pages</a>.</li>
+          <li>An ad can disappear between checks or stay listed after applications close. The chart measures appearances in the archive. It can’t tell us when someone was hired.</li>
+          <li>Source: <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/commits/c50d1b749dce69719dfa21dcae06b73cd864f6df/public/data/jobs.json">Kadoa’s archive of employer career pages</a>. See the <a className="dk-link" href="https://github.com/kadoa-org/quant-jobs/tree/main/scripts/longevity">sample and calculation</a>.</li>
         </ul>
       </section>
     </div>

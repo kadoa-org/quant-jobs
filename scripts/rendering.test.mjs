@@ -45,7 +45,10 @@ for (const file of ['tech-stack.html', 'locations.html', 'internships.html', 'st
 }
 // The historical cohort stays fixed as the live jobs refresh. Check that the CSV linked
 // in the rendered page is the audited series, including the firms grouped in the chart.
-const longevity = read('posting-longevity.html');
+const longevity = read('posting-longevity.html').replaceAll('<!-- -->', '');
+for (const [, slug] of longevity.matchAll(/href="\/quant\/firm\/([^"]+)"/g)) {
+  assert(fs.existsSync(new URL(`firm/${slug}/index.html`, root)), `Missing firm page for ${slug}`);
+}
 assert.match(read('insights.html'), /href="\/quant\/posting-longevity"/);
 const [csv, broad] = [...longevity.matchAll(/href="\/quant\/([^"]+\.csv)"/g)].map(match => match[1]);
 const broadCounts = new Map(read(broad).trim().split(/\r?\n/).slice(1).map(line => {
@@ -58,14 +61,20 @@ const counts = read(csv).trim().split(/\r?\n/).slice(1).map(line => {
   assert(row.every((value, i) => value <= broadCounts.get(firm)[i]), 'filtered counts must be a subset of the broader cohort');
   return row;
 });
-assert.equal(counts.length, 29);
+assert.equal(counts.length, 27);
 for (const row of counts) {
   assert.equal(row.length, 9);
   assert(row.every((n, i) => Number.isInteger(n) && n >= 0 && (!i || n <= row[i - 1])));
 }
 const totals = counts[0].map((_, i) => counts.reduce((n, row) => n + row[i], 0));
-assert.deepEqual(totals, [477, 463, 435, 418, 411, 396, 379, 362, 339]);
+assert.deepEqual(totals, [440, 424, 399, 383, 376, 359, 345, 330, 306]);
+assert.match(longevity, /306 \(70%\) appeared in all eight/);
+const banner = read('insights.html').replaceAll('<!-- -->', '');
+if (banner.includes('of tracked ads appeared')) assert(banner.includes('70% of tracked ads appeared in all 8 weeks'));
 const overall = longevity.split('<tbody>')[1].split('</tr>')[0];
+const heatmap = longevity.split('<tbody>')[1].split('</tbody>')[0];
+assert(!heatmap.includes('/firm/voleon'), 'four Voleon ads belong in the pooled row');
+assert.equal(heatmap.match(/<tr>/g).length, 18, 'overall, sixteen firms and the pooled row');
 assert.deepEqual(overall.match(/\d+%/g), totals.slice(1).map(n => Math.round(100 * n / totals[0]) + '%'));
 
 const aiPage = read('ai-tools/index.html');
