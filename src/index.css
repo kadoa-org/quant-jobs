@@ -285,3 +285,9 @@ h3 { font-size: 19px; line-height: 1.3; margin-bottom: 15px; }
 
 /* Tech heatmap: the note under the lede, and the chart breaking out of the text column to the window's width. */
 .heatmap-bleed { position: relative; left: 50%; transform: translateX(-50%); overflow-x: auto; }
+
+/* The role and city pages under the board's table. */
+.job-links { display: grid; gap: 30px; margin-top: 60px; }
+.job-links__title { font: 700 var(--dk-fs-l)/1.25 var(--dk-font); margin: 0 0 12px; }
+.job-links__list { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; font-size: 17px; }
+.job-links__list a { color: var(--dk-link); text-decoration: underline; text-underline-offset: 3px; }

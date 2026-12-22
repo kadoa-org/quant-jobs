@@ -13,6 +13,7 @@ export function readJobData(db) {
       dateAdded: r.date_added ?? null,
       applyUrl: r.apply_url,
       locations: r.locations ? JSON.parse(r.locations) : [],
+      pay: r.pay ? JSON.parse(r.pay) : null,
       jobType: r.job_type,
       roleCategory: r.role_category,
       seniorityLevel: r.seniority_level,

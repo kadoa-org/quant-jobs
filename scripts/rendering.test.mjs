@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { QUANT_ROLES } from '../src/constants.js';
 import { byAddedInterleaved } from '../src/jobOrder.js';
+import { payText } from '../src/pay.js';
+import { firmSlugify } from '../src/seoPages.js';
 const root = new URL('../dist/quant/', import.meta.url);
 const read = file => fs.readFileSync(new URL(file, root), 'utf8');
 // The shells carry a small seed that points at the shared data file (dataUrl); the test reads it the way the browser does.
@@ -10,13 +13,13 @@ const seed = html => {
   return { ...page, data: JSON.parse(read(page.dataUrl.replace(/^\/quant\//, ''))) };
 };
 const home = read('index.html');
-assert.match(home, /<h1[^>]*>Quant jobs at hedge funds and trading firms<\/h1>/);
+assert.match(home, /<h1[^>]*>Quant jobs<\/h1>/);
 assert.match(home, /<label[^>]*for="job-q"/, "the search field has a visible label");
 assert.match(home, /<table/);
 const publishedJobs = new Set(seed(home).data.jobs.map(job => job.slug));
 // The page prints each job twice, as a phone card and a table row; the table is the one to check.
 const homeTable = home.slice(home.indexOf('<table'), home.indexOf('</table>'));
-const linkedJobs = [...homeTable.matchAll(/href="\/quant\/job\/([^"/]+)\/"/g)].map(match => match[1]);
+const linkedJobs = [...homeTable.matchAll(/href="\/quant\/job\/([^"/]+)"/g)].map(match => match[1]);
 // The table opens newest first by the day each posting was added, firms taking turns within a day. A fresh posting can lack a job page (no description scraped yet), so the first page
 // links every one of its 50 rows that has a page, in the table's order: the check follows the data, not a fixed 50.
 const firstPage = byAddedInterleaved(seed(home).data.jobs).slice(0, 50);
@@ -86,7 +89,7 @@ const detail = read('stacks/firm/jane-street/index.html');
 assert.equal(seed(detail).pathname, '/quant/stacks/firm/jane-street');
 assert(/1 firm and \d+ open jobs/.test(detail.replace(/<[^>]*>/g, "")), "firm detail is already filtered before hydration");
 assert.match(jobPage, /JobPosting/);
-assert.match(jobPage, /Source snapshot/);
+assert.match(jobPage, /On the firm&#39;s careers site on|On the firm's careers site on/);
 assert(!jobPage.includes('id="page-data"'), 'standalone job details keep their existing rendering');
 const sitemap = read('sitemap-jobs.xml');
 const search = new Set(JSON.parse(read('data/search.json')).map(item => item.href));
@@ -95,9 +98,9 @@ for (const {slug} of JSON.parse(read('data/removed.json'))) {
   assert(!live.has(slug) && !publishedJobs.has(slug), 'removed listing still in board data');
   assert(!sitemap.includes('/job/' + slug) && !search.has('/quant/job/' + slug), 'removed listing still discoverable');
   const notice = read(`job/${slug}/index.html`);
-  assert.match(notice, /no longer available on Quant Jobs/);
+  assert.match(notice, /This job at .* is closed|we do not know whether this job is still open/);
   assert.doesNotMatch(notice, /JobPosting|Apply now|name="robots" content="index/);
-  assert.match(notice, /name="robots" content="noindex"/);
+  assert.match(notice, /name="robots" content="noindex, follow"/);
 }
 console.log('Quant rendering: real jobs, route-specific stacks and standalone job pages verified');
 
@@ -107,5 +110,79 @@ for (const slug of ['new-york', 'london', 'singapore', 'hong-kong', 'chicago', '
   assert.match(html, /<table/);
   assert.ok(html.includes(`https://www.kadoa.com/quant/location/${slug}`));
 }
-const miamiJobs = listings.filter(job => job.locations?.includes('Miami'));
-assert.ok(read('location/miami/index.html').includes(`${miamiJobs.length} postings`), 'Miami must show current published posting counts');
+const boardListings = listings.filter(job => QUANT_ROLES.has(job.roleCategory));
+const miamiJobs = boardListings.filter(job => job.locations?.includes('Miami'));
+assert.ok(read('location/miami/index.html').includes(`${miamiJobs.length} open quant and tech roles in Miami`), 'Miami must show current published role counts');
+
+
+// One number of open quant and tech roles, wherever it is stated.
+const board = boardListings.length.toLocaleString();
+assert(home.replaceAll('<!-- -->', '').includes(`${board} open quant and tech roles`), 'the board states its count');
+assert(read('hiring/index.html').includes(`${board} open quant and tech roles`), 'the firm ranking states the same count');
+assert(home.match(/<title>([^<]*)/)[1].includes(`${(Math.floor(boardListings.length / 100) * 100).toLocaleString()}+`));
+
+// Every covered firm keeps its page, with its own number of open jobs or an honest reason for none.
+for (const { name, roles, status } of JSON.parse(read('data/firms.json'))) {
+  const html = read(`firm/${firmSlugify(name)}/index.html`);
+  assert.equal(listings.filter((job) => job.firmName === name).length, roles, `${name}: firms.json and jobs.json agree`);
+  if (status === 'open') assert(html.includes(`<strong>${roles} open job`), `${name} states its ${roles} jobs`);
+  else assert.match(html, status === 'none' ? /lists no open jobs on its careers site/ : /could not read/, name);
+  assert.equal(/content="noindex/.test(html), status !== 'open', name);
+}
+
+// JobPosting data carries the posting's own pay and date, and every dated role with a place has it.
+const jobPosting = (html) =>
+  [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].flatMap(([, json]) => JSON.parse(json)).find((item) => item['@type'] === 'JobPosting');
+let marked = 0;
+for (const job of listings) {
+  const file = `job/${job.slug}/index.html`;
+  if (!job.slug || !fs.existsSync(new URL(file, root))) continue;
+  const html = read(file);
+  const posting = jobPosting(html);
+  if (!posting) {
+    assert(!job.datePosted || !job.locations?.length || job.workMode === 'remote', `${job.slug} has a date and a place but no JobPosting data`);
+    continue;
+  }
+  marked++;
+  assert.equal(posting.datePosted, job.datePosted);
+  assert.equal(Boolean(posting.baseSalary), Boolean(job.pay), job.slug);
+  if (!job.pay) continue;
+  assert.equal(posting.baseSalary.currency, job.pay.currency);
+  assert.equal(posting.baseSalary.value.unitText, job.pay.period.toUpperCase());
+  assert(html.includes(payText(job.pay)), `${job.slug} shows ${payText(job.pay)}`);
+}
+assert(marked > 0.85 * listings.length, `${marked} of ${listings.length} roles carry JobPosting data`);
+
+// Old addresses of open roles forward to the current one.
+for (const [from, to] of Object.entries(JSON.parse(read('data/moved.json'))).slice(0, 200)) {
+  if (live.has(from)) continue;
+  assert(read(`job/${from}/index.html`).includes(`url=/quant/job/${to}"`), from);
+  assert(live.has(to), to);
+}
+const notFound = fs.readFileSync(new URL('../404.html', root), 'utf8');
+assert.match(notFound, /content="noindex/);
+assert.doesNotMatch(notFound, /rel="canonical"/);
+
+// Limits every page keeps: title and description length, one h1, no em dash in our own words, size, visit script.
+const pages = fs.readdirSync(root, { recursive: true }).filter((file) => file.endsWith('.html') && !file.startsWith('charts/'));
+let forwards = 0;
+for (const file of pages) {
+  const html = read(file);
+  if (html.includes('http-equiv="refresh"')) { forwards++; continue; }
+  const title = html.match(/<title>([^<]*)/)[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+  const description = html.match(/<meta name="description" content="([^"]*)/)[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+  assert(title.length <= 60, `${file}: title of ${title.length}: ${title}`);
+  assert(description.length <= 155, `${file}: description of ${description.length}`);
+  assert.equal(html.match(/<h1/g)?.length, 1, `${file}: one h1`);
+  assert(html.includes('src="/quant/visit.js"'), `${file}: visit script`);
+  assert(html.includes('property="og:image"'), `${file}: share image`);
+  assert(html.length < 2_000_000, `${file}: ${html.length} bytes`);
+}
+// Sitemaps list only pages that exist and may be indexed.
+for (const file of ['sitemap-core.xml', 'sitemap-pages.xml', 'sitemap-jobs.xml'])
+  for (const [, at] of read(file).matchAll(/<loc>https:\/\/www\.kadoa\.com\/quant([^<]*)<\/loc>/g)) {
+    const html = ['', '.html', '/index.html'].map((end) => new URL(`.${at || '/index'}${end}`, root)).find((url) => fs.existsSync(url) && fs.statSync(url).isFile());
+    assert(html, `${at} is in ${file} but does not exist`);
+    assert(!/content="noindex/.test(fs.readFileSync(html, 'utf8')), `${at} is in ${file} but not indexed`);
+  }
+console.log(`Quant pages: ${pages.length - forwards} pages, ${forwards} forwards, ${marked} with JobPosting data`);

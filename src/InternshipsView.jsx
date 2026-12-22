@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { highestPay, payText } from "./pay";
 import { rankSkillAreas } from "./skillAreas";
 
 // Live internship view: four ranked panels over the postings classified as
@@ -66,16 +67,7 @@ export default function InternshipsView({ jobs = [], onApply }) {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [interns]);
 
-  const byPay = useMemo(() => {
-    const best = new Map();
-    for (const job of interns) {
-      if (job.salary == null) continue;
-      best.set(job.firmName, Math.max(best.get(job.firmName) ?? 0, job.salary));
-    }
-    return [...best.entries()]
-      .map(([name, salary]) => ({ name, salary }))
-      .sort((a, b) => b.salary - a.salary || a.name.localeCompare(b.name));
-  }, [interns]);
+  const byPay = useMemo(() => highestPay(interns), [interns]);
 
   // Every drill-down lands on the Jobs table filtered to internships, so the
   // count on the row is the count the table shows.
@@ -166,16 +158,15 @@ export default function InternshipsView({ jobs = [], onApply }) {
         })}
         {panel("Highest pay", byPay, {
           label: "Firm",
-          value: "Annualized base",
-          format: (row) => `$${row.salary.toLocaleString("en-US")}`,
+          value: "Pay in the ad",
+          format: (row) => payText(row.pay),
           drill: (row) => showJobs({ firm: row.name }),
         })}
       </div>
 
       <p className="dk-hint int-note">
         Skill areas come from the skills and tools each ad names; general-purpose languages (Python, C++, Linux, Excel)
-        belong to no area. Pay is the annualized base printed in the ad, not summer take-home, and only {byPay.length}{" "}
-        firms print a number.
+        belong to no area. Pay is the highest US dollar figure in a firm's ads, ranked per year. {byPay.length} firms print one.
       </p>
     </div>
   );

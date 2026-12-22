@@ -159,9 +159,9 @@ export function SiteHeader({ brand, brandHref = "/", brandSuffix, right, LinkCom
 // are full navigations, so plain anchors.
 // `dataset` names the site the footer's "Get a custom dataset" request came from; it defaults to the site's key.
 export function SiteFooter({ current, dataset = current }) {
-  // Alphabetical, so a reader finds a site without scanning. Eight entries fill four columns of two on desktop and
-  // two columns of four on a phone; keep the count even when adding a site.
+  // Alphabetical, so a reader finds a site without scanning.
   const sites = [
+    ["companies", "https://www.kadoa.com/companies", "Company Tracker"],
     ["congress", "https://www.kadoa.com/congress", "Congress Trades"],
     ["datacenter", "https://www.kadoa.com/datacenter", "Datacenter Tracker"],
     ["layoffs", "https://www.kadoa.com/layoffs", "Layoffs Tracker"],

@@ -4,12 +4,11 @@
   "private": false,
   "license": "MIT",
   "type": "module",
-  "description": "Interactive visualization of job postings from 45+ quant finance firms",
+  "description": "Open quant and tech jobs at hedge funds and trading firms, by firm, role, city and pay",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/prerenderSeo.mjs && node scripts/rendering.test.mjs",
-    "preview": "vite preview",
-    "build-db": "node scripts/build-db.js"
+    "preview": "vite preview"
   },
   "dependencies": {
     "react": "^19.0.0",

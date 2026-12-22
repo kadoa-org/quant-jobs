@@ -8,6 +8,7 @@ import FirmsTable from "./FirmsTable";
 import InsightsPage from "./InsightsPage";
 import PostingLongevity, { LongevityBanner } from "./PostingLongevity";
 import { INSIGHT_VIEWS, LONGEVITY } from "./insights";
+import { LOCATIONS, ROLES } from "./seoPages";
 import InternshipsView from "./InternshipsView";
 import { Button, GitHubButton, LiveBadge, NavBar, SiteFooter, SiteHeader } from "./kit";
 import LocationHeatmap from "./LocationHeatmap";
@@ -113,6 +114,26 @@ function syncUrl(view, filters, selectedFirm, search, where, from, push) {
   }
 }
 
+// The role and city pages, in the page's own words: they answer the searches the board itself is too broad for.
+function JobLinks() {
+  const list = (title, items) => (
+    <section>
+      <h2 className="job-links__title">{title}</h2>
+      <ul className="job-links__list">
+        {items.map(([href, label]) => (
+          <li key={href}><a href={`${import.meta.env.BASE_URL}${href}`}>{label}</a></li>
+        ))}
+      </ul>
+    </section>
+  );
+  return (
+    <div className="job-links">
+      {list("Quant jobs by role", [...ROLES.map((r) => [r.slug, r.name]), ["internships", "Internships"], ["salaries", "Salaries"]])}
+      {list("Quant jobs by city", LOCATIONS.slice(0, 14).map((l) => [`location/${l.slug}`, l.name]))}
+    </div>
+  );
+}
+
 // Top nav: Jobs | Firms | Insights | About, as on the other dataset sites. Insights opens the /insights overview and
 // stays selected on every insight view.
 const TAB_PATHS = { table: "", firms: "?view=firms", insights: "insights", about: "about" };
@@ -152,6 +173,7 @@ export default function App({ initialPage = null }) {
   const [jobs, setJobs] = useState(initialPage?.data.jobs ?? []);
   const [firms, setFirms] = useState(initialPage?.data.firms ?? []);
   const [stats, setStats] = useState(initialPage?.data ? {} : null);
+  const boardFirms = useMemo(() => new Set(jobs.map((j) => j.firmName)).size, [jobs]);
 
   // Init from URL
   const initial = useMemo(() => initialPage?.route ?? parseUrl(), []);
@@ -362,9 +384,13 @@ export default function App({ initialPage = null }) {
           {view === "firms" && <FirmsTable jobs={filteredJobs} filters={filterBar(FIRM_FILTER_KEYS)} />}
           {view === "table" && (
             <div className="dk-container page">
-            {/* A job board opens on the search and the list; the result count sits above the table. The heading
-                stays for screen readers and the page outline. */}
-            <h1 className="dk-visually-hidden">Quant jobs at hedge funds and trading firms</h1>
+            <div className="home-intro">
+              <h1 className="dk-h1">Quant jobs</h1>
+              <p className="home-lede">
+                {jobs.length.toLocaleString("en-US")} open quant and tech roles at {boardFirms} hedge funds and trading firms, from their own
+                careers sites.
+              </p>
+            </div>
             <form className="job-search" role="search" onSubmit={(e) => e.preventDefault()}>
               <div className="job-search__field">
                 <label htmlFor="job-q" className="job-search__label">What</label>
@@ -405,6 +431,7 @@ export default function App({ initialPage = null }) {
                 setSelectedFirm(null);
               }}
             />
+            <JobLinks />
             </div>
           )}
           {view === "dashboard" && <Dashboard jobs={filteredJobs} firms={filteredFirms} stats={stats} filters={filterBar(JOB_FILTER_KEYS)} />}

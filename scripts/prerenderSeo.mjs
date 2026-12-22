@@ -1,22 +1,14 @@
 /**
- * Build-time SEO content pages for the long-tail queries we can actually win.
+ * Writes the static pages under dist/quant after `vite build`, from the data files the jobs pipeline ships:
+ *   /hiring, /tech/<slug>, /location/<slug>, /<role>-jobs, /salaries    firms ranked by open quant and tech roles
+ *   /firm/<slug>     one per firm we cover, with every role we read; it stays up when a firm lists nothing
+ *   /job/<slug>      one per open role, with JobPosting data; old addresses forward, closed roles get a notice
+ *   /ai-tools, /open-source, /stacks/*, the app's own views, 404.html, search.json, insights.json and the sitemaps
  *
- * SERP research (June 2026) showed:
- *   - "[firm] careers" / "quant jobs [city]" are owned by the firms' own
- *     sites + LinkedIn/Indeed, which makes them unwinnable, so we skip them.
- *   - "which quant firms are hiring" is owned by static listicles, and
- *     "which firms use Rust/FPGA/Python" has no live data-backed page at all.
- *     Those are the gaps this script fills.
+ * One count means one thing: rankings and totals count quant and tech roles (QUANT_ROLES in src/constants.js), as the
+ * board does. Only a firm's own page counts all of its roles, and says how many of them are quant and tech.
  *
- * Generates self-contained static HTML (real crawler-visible content, no
- * React mount to wipe it) under dist/, plus sitemap entries:
- *   /hiring/            ranked firms by open postings (the listicle killer)
- *   /tech/<slug>/       firms hiring for a given language/tool
- *
- * Pages link into the interactive app (/, /tech-stack) rather than trying to
- * be the app. Runs after `vite build`; regenerates daily with the data.
- *
- * Usage: node scripts/prerenderSeo.mjs   (wired into `npm run build`)
+ * Usage: node scripts/prerenderSeo.mjs   (part of `npm run build`)
  */
 
 import fs from "node:fs";
@@ -31,7 +23,10 @@ import { QUANT_ROLES as BOARD_ROLES, ROLE_LABELS, SENIORITY_LABELS, SENIORITY_OR
 import { rankSkillAreas } from "../src/skillAreas.js";
 // The generated page lists, shared with the app so its "Explore the data" links and the pages stay in step.
 import { INSIGHTS } from "../src/insights.js";
+import { payText, yearlyUsd } from "../src/pay.js";
 import { firmSlugify, LOCATIONS, ROLES, TECHS } from "../src/seoPages.js";
+import { similarRoles } from "../src/similarRoles.js";
+import { fitDescription, fitTitle } from "./seoText.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist", "quant"); // vite outDir (site lives under /quant/)
@@ -89,36 +84,35 @@ const FIRM_TYPE_LABEL = {
   proprietary: "Prop trading & market making",
   asset_manager: "Asset manager",
   private_equity: "Private equity",
+  sovereign_fund: "Sovereign wealth fund",
 };
 
 // "Jul 2026"-style freshness stamp for titles. We rebuild daily, so unlike
 // static listicles the month in the title is always actually true.
 const monthYear = new Date().toLocaleString("en-US", { month: "short", year: "numeric" });
 
-// Per-firm aggregates, reused by every page.
-const firms = new Map();
-for (const j of jobs) {
-  const name = j.firmName;
-  if (!name) continue;
-  if (!firms.has(name))
-    firms.set(name, {
-      name,
-      slug: firmSlugify(name),
-      type: j.firmType,
-      count: 0,
-      locs: new Map(),
-      langs: new Map(),
-      roles: new Map(),
-      jobs: [],
-    });
-  const f = firms.get(name);
-  f.count++;
-  f.jobs.push(j);
-  if (j.roleCategory) f.roles.set(j.roleCategory, (f.roles.get(j.roleCategory) || 0) + 1);
-  for (const l of j.locations || []) f.locs.set(l, (f.locs.get(l) || 0) + 1);
-  for (const l of j.programmingLanguages || []) f.langs.set(l, (f.langs.get(l) || 0) + 1);
-  for (const t of j.technologies || []) f.langs.set(t, (f.langs.get(t) || 0) + 1);
-}
+const quantJobs = jobs.filter((j) => BOARD_ROLES.has(j.roleCategory));
+const boardStr = quantJobs.length.toLocaleString();
+// Every firm we cover: { name, type, roles, sourceDate, status }, status being open, none (it lists no role) or unread.
+const covered = JSON.parse(fs.readFileSync(path.join(DIST, "data", "firms.json"), "utf8"));
+
+const byFirm = (list) => {
+  const found = new Map();
+  for (const j of list) {
+    const name = j.firmName;
+    if (!found.has(name))
+      found.set(name, { name, slug: firmSlugify(name), type: j.firmType, count: 0, locs: new Map(), langs: new Map(), roles: new Map(), jobs: [] });
+    const f = found.get(name);
+    f.count++;
+    f.jobs.push(j);
+    if (j.roleCategory) f.roles.set(j.roleCategory, (f.roles.get(j.roleCategory) || 0) + 1);
+    for (const l of j.locations || []) f.locs.set(l, (f.locs.get(l) || 0) + 1);
+    for (const l of [...(j.programmingLanguages || []), ...(j.technologies || [])]) f.langs.set(l, (f.langs.get(l) || 0) + 1);
+  }
+  return found;
+};
+const firms = byFirm(quantJobs);
+const allRoles = byFirm(jobs);
 const topLocs = (m, n = 3) =>
   [...m.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -126,11 +120,8 @@ const topLocs = (m, n = 3) =>
     .map(([k]) => k)
     .join(", ");
 
-// Firm-name → /firm/<slug> link. Every firm gets a page (built after the job
-// loop) that links its individual /job/ pages, so linking firm names in the
-// aggregate tables gives Google a crawl path down to the otherwise-orphaned job
-// pages. Falls back to plain text if a firm somehow has no slug.
-const firmSlugByName = new Map([...firms.values()].filter((f) => f.slug).map((f) => [f.name, f.slug]));
+// Every covered firm has a page, so its name links there from every table.
+const firmSlugByName = new Map(covered.map(({ name }) => [name, firmSlugify(name)]));
 const firmLink = (name) => {
   const s = firmSlugByName.get(name);
   return s ? `<a href="${PREFIX}/firm/${s}">${esc(name)}</a>` : esc(name);
@@ -173,30 +164,11 @@ const seoNav = `<nav class="dk-nav" aria-label="Primary">
   </div>
 </nav>`;
 
-// Same footer as the kit's SiteFooter: the other datasets, alphabetically, in columns (the current site is left out).
-const OTHER_DATASETS = [
-  ["https://www.kadoa.com/congress", "Congress Trades"],
-  ["https://www.kadoa.com/datacenter", "Datacenter Tracker"],
-  ["https://www.kadoa.com/layoffs", "Layoffs Tracker"],
-  ["https://www.kadoa.com/mining", "Mining Monitor"],
-  ["https://www.kadoa.com/potus", "POTUS Tracker"],
-  ["https://www.kadoa.com/food-prices", "US Food Prices"],
-];
-const siteFooter = `<footer class="dk-footer">
-  <div class="dk-container dk-footer-inner">
-    <h2 class="dk-footer-heading">Other open datasets</h2>
-    <nav aria-label="Other open datasets">
-      <ul class="dk-footer-links">
-        ${OTHER_DATASETS.map(([href, label]) => `<li><a href="${href}">${label}</a></li>`).join("\n        ")}
-      </ul>
-    </nav>
-    <p class="dk-footer-meta">Free and open, refreshed daily&nbsp;· <a href="https://www.kadoa.com/datasets">All datasets</a>&nbsp;· built by <a href="https://www.kadoa.com/">Kadoa</a></p>
-  </div>
-</footer>`;
+const siteFooter = renderer.renderSiteFooter();
 
 // `crumbs` is the trail above the h1 as [href, label] pairs, the page itself last and unlinked. It is also emitted as
 // BreadcrumbList structured data, so search results show the trail instead of the raw URL.
-function page({ pathname, noindex = false, title, description, jsonLd, h1, intro, bodyHtml, navHtml = seoNav, showCrumbs = true, crumbs = null, ogImage = "screenshot.png" }) {
+function page({ pathname, noindex = false, title, description, jsonLd, h1, intro, bodyHtml, canonical = true, navHtml = seoNav, showCrumbs = true, crumbs = null, ogImage = "screenshot.png" }) {
   const trail = crumbs ?? [[PREFIX, "Quant Jobs"], [null, h1]];
   const breadcrumbLd = {
     "@context": "https://schema.org",
@@ -218,8 +190,8 @@ function page({ pathname, noindex = false, title, description, jsonLd, h1, intro
 <link rel="icon" type="image/svg+xml" href="${PREFIX}/favicon.svg" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}" />
-<meta name="robots" content="${noindex ? "noindex" : "index, follow, max-image-preview:large"}" />
-<link rel="canonical" href="${url}" />
+<meta name="robots" content="${noindex ? "noindex, follow" : "index, follow, max-image-preview:large"}" />
+${canonical ? `<link rel="canonical" href="${url}" />` : ""}
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="Quant Jobs" />
 <meta property="og:title" content="${esc(title)}" />
@@ -230,8 +202,12 @@ function page({ pathname, noindex = false, title, description, jsonLd, h1, intro
 <meta name="twitter:title" content="${esc(title)}" />
 <meta name="twitter:description" content="${esc(description)}" />
 <meta name="twitter:image" content="${BASE}/${ogImage}" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&display=swap" />
 ${cssHref ? `<link rel="stylesheet" href="${cssHref}" />` : ""}
 <script src="${PREFIX}/search.js" defer></script>
+<script defer src="${PREFIX}/visit.js"></script>
 ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>` : ""}
 <style>
   /* Page-only styles; the look comes from the kit's .dk-* classes in the bundle CSS. */
@@ -274,6 +250,10 @@ ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script
   /* Tailwind preflight in the shared app CSS strips list-style; restore it. */
   .seo-jd ul{list-style:disc;padding-left:22px}
   .seo-jd ol{list-style:decimal;padding-left:22px}
+  .seo-list{margin:40px 0 0;max-width:640px;font-size:17px}
+  .seo-list h2{font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:0 0 12px}
+  .seo-list ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+  .seo-list a{color:var(--dk-link)}
   .seo-back{margin-top:40px;font-size:var(--dk-fs-s)}
   .seo-back a{color:var(--dk-link)}
   /* Firm pages. A summary list without borders, the weekly bars, and dates that never wrap mid-date. */
@@ -321,11 +301,12 @@ ${siteFooter}
 </html>`;
 }
 
-const today = new Date().toISOString().slice(0, 10);
-// Age of a posting in days at build time, for the "posted in the last 30 days" figures.
+// The day the newest careers page was read: the date of the data, however late the build runs.
+const dataDate = covered.map(({ sourceDate }) => sourceDate).filter(Boolean).sort().at(-1);
+// Age of a posting in days on that day, for the "posted in the last 30 days" figures.
 const DAY_MS = 86400000;
-const buildDay = new Date(`${today}T00:00:00Z`);
-const daysAgo = (iso) => (iso ? Math.floor((buildDay - new Date(`${iso}T00:00:00Z`)) / DAY_MS) : Infinity);
+const dataDay = new Date(`${dataDate}T00:00:00Z`);
+const daysAgo = (iso) => (iso ? Math.floor((dataDay - new Date(`${iso}T00:00:00Z`)) / DAY_MS) : Infinity);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Dates as "24 Sep 2026"; the ISO date stays in data-sort so the column still sorts.
 const govDate = (iso) => {
@@ -341,12 +322,12 @@ const datasetLd = (name, desc, url) => ({
   description: desc,
   url,
   isAccessibleForFree: true,
-  dateModified: today,
+  dateModified: dataDate,
   creator: { "@type": "Organization", name: "Kadoa", url: "https://kadoa.com" },
   license: "https://creativecommons.org/licenses/by/4.0/",
 });
 
-const written = [];
+const written = new Set();
 // Each written page's <h1> as plain text, for the search index.
 const headings = new Map();
 const plainText = (html) =>
@@ -364,10 +345,42 @@ function write(pathname, html, { index = true } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.html"), html);
   if (!index) return;
-  written.push(pathname);
+  written.add(pathname);
   const h1 = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(html);
   if (h1) headings.set(pathname, plainText(h1[1]));
 }
+
+// The insight pages as Article data and in /quant/insights.json, which the insights hub on kadoa.com reads.
+const insightUrl = (i) => `${BASE}/${i.path}`;
+const articleLd = (i) => ({
+  "@context": "https://schema.org",
+  "@type": "Article",
+  headline: i.title,
+  description: i.summary,
+  image: `${BASE}/${i.image}`,
+  datePublished: i.published,
+  // A chart follows the daily data; a research piece keeps the state it was written in.
+  dateModified: i.format === "chart" ? dataDate : (i.updated ?? i.published),
+  author: { "@type": "Organization", name: "Kadoa", url: "https://www.kadoa.com" },
+  publisher: { "@type": "Organization", name: "Kadoa", url: "https://www.kadoa.com" },
+  mainEntityOfPage: insightUrl(i),
+});
+const articleOf = (path) => articleLd(INSIGHTS.find((i) => i.path === path));
+const insightPages = INSIGHTS.filter((i) => i.published);
+fs.writeFileSync(
+  path.join(DIST, "insights.json"),
+  `${JSON.stringify(
+    {
+      version: 1,
+      site: { key: "quant", name: "Quant Jobs", url: BASE },
+      items: insightPages
+        .map((i) => ({ slug: i.path, url: insightUrl(i), title: i.title, description: i.summary, image: `${BASE}/${i.image}`, format: i.format, published: i.published }))
+        .sort((a, b) => b.published.localeCompare(a.published)),
+    },
+    null,
+    2,
+  )}\n`,
+);
 
 // ── /hiring ──────────────────────────────────────────────────────────────────
 
@@ -376,30 +389,32 @@ const kitTable = (headHtml, rowsHtml) =>
   `<div class="dk-table-wrap"><table class="dk-table"><thead><tr>${headHtml}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
 
 const ranked = [...firms.values()].sort((a, b) => b.count - a.count);
-const hiringRows = ranked
+const NOT_DATED = `<span class="dk-hint">Not dated</span>`;
+const newRoles = (f) => (f.jobs.some((j) => j.datePosted) ? f.jobs.filter((j) => daysAgo(j.datePosted) < 30).length : NOT_DATED);
+// Every covered firm is listed, also those whose open roles are all outside quant and tech.
+const hiringRows = covered
+  .map(({ name, type, roles, status }) => ({ name, type, roles, status, quant: firms.get(name) }))
+  .sort((a, b) => (b.quant?.count ?? 0) - (a.quant?.count ?? 0) || b.roles - a.roles || a.name.localeCompare(b.name))
   .map(
-    (f, i) =>
-      `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td>${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.count}</td><td class="dk-num">${f.jobs.some((j) => j.datePosted) ? f.jobs.filter((j) => daysAgo(j.datePosted) < 30).length : `<span title="This firm's postings carry no date">–</span>`}</td><td>${esc(topLocs(f.locs))}</td></tr>`,
+    ({ name, type, roles, status, quant }, i) =>
+      `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(name)}</td><td class="dk-hide-sm">${esc(FIRM_TYPE_LABEL[type] ?? "Other")}</td><td class="dk-num">${status === "unread" ? "Unknown" : (quant?.count ?? 0)}</td><td class="dk-num">${status === "unread" ? "Unknown" : roles}</td><td class="dk-num dk-hide-sm">${quant ? newRoles(quant) : ""}</td><td class="dk-hide-sm">${quant ? esc(topLocs(quant.locs)) : ""}</td></tr>`,
   )
   .join("\n");
 write(
   "/hiring",
   page({
     pathname: "/hiring",
-    title: `Which Quant Firms Are Hiring Right Now (${monthYear}, Live) | Quant Jobs`,
-    description: `Live count of open roles across ${firms.size} hedge funds, prop shops, and market makers, ranked by number of postings. Updated daily from ${jobs.length.toLocaleString()} job listings.`,
-    jsonLd: datasetLd(
-      "Quant firms hiring: live open-role counts",
-      `Open quant roles across ${firms.size} firms, ranked by posting volume.`,
-      `${BASE}/hiring`,
-    ),
-    h1: "Which Quant Firms Are Hiring Right Now",
-    intro: `A live, ranked snapshot of where the quant industry is hiring: ${jobs.length.toLocaleString()} open roles across ${firms.size} hedge funds, prop trading firms, and market makers, updated daily. Unlike static "top firms" lists, these counts reflect what's actually open today. <a href="${PREFIX}">Explore the interactive job board →</a>`,
+    title: fitTitle(`Which Quant Firms Are Hiring Now (${monthYear})`),
+    description: fitDescription(`${firms.size} hedge funds and trading firms ranked by open quant and tech roles: ${boardStr} in all, read daily from their own careers sites.`),
+    jsonLd: datasetLd("Quant firms hiring: open roles by firm", `Open quant and tech roles at ${firms.size} firms, ranked by number of roles.`, `${BASE}/hiring`),
+    h1: "Which quant firms are hiring now",
+    intro: `${firms.size} hedge funds, prop trading firms, market makers and asset managers have ${boardStr} open quant and tech roles, as of ${govDate(dataDate)}. <a href="${PREFIX}">Search the roles</a>`,
     bodyHtml: `${kitTable(
-      `<th class="dk-num">#</th><th>Firm</th><th>Type</th><th class="dk-num">Open roles</th><th class="dk-num">New in 30 days</th><th>Top locations</th>`,
+      `<th class="dk-num">#</th><th>Firm</th><th class="dk-hide-sm">Type</th><th class="dk-num">Quant and tech roles</th><th class="dk-num">All open roles</th><th class="dk-num dk-hide-sm">New in 30 days</th><th class="dk-hide-sm">Top locations</th>`,
       hiringRows,
     )}
-<a class="seo-cta" href="${PREFIX}">Filter all ${jobs.length.toLocaleString()} roles →</a>`,
+<p class="dk-hint">Quant and tech roles are research, trading, development, data, software, risk and portfolio management. New in 30 days and top locations count those.</p>
+<a class="seo-cta" href="${PREFIX}">Search all ${boardStr} roles →</a>`,
   }),
 );
 
@@ -414,42 +429,41 @@ for (const tech of TECHS) {
     .filter((f) => f.langs.has(tech.name))
     .map((f) => ({ name: f.name, type: f.type, n: f.langs.get(tech.name), locs: f.locs }))
     .sort((a, b) => b.n - a.n);
-  if (matched.length < 5) continue;
+  const isThin = matched.length < 5;
   const totalPostings = matched.reduce((s, f) => s + f.n, 0);
   const rows = matched
     .map(
       (f, i) =>
-        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td>${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td>${esc(topLocs(f.locs))}</td></tr>`,
+        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td class="dk-hide-sm">${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td>${esc(topLocs(f.locs))}</td></tr>`,
     )
     .join("\n");
   write(
     `/tech/${tech.slug}`,
     page({
       pathname: `/tech/${tech.slug}`,
-      title: `Which Quant Firms Hire ${tech.name} Developers (${monthYear}, Live Data) | Quant Jobs`,
-      description: `${matched.length} hedge funds, prop shops, and market makers with open ${tech.name} roles, ranked by posting count, with locations. Live data from ${jobs.length.toLocaleString()} quant job listings, updated daily.`,
+      noindex: isThin,
+      title: fitTitle(`Quant Firms Hiring ${tech.name} Developers (${monthYear})`),
+      description: fitDescription(`${matched.length} hedge funds and trading firms with open ${tech.name} roles, ranked by how many each has, with locations.`, "Read daily from their careers sites."),
       jsonLd: datasetLd(
         `Quant firms hiring ${tech.name} developers`,
         `${matched.length} quant firms with open ${tech.name} roles (${totalPostings} postings).`,
         `${BASE}/tech/${tech.slug}`,
       ),
-      h1: `Quant Firms Hiring ${tech.name} Developers`,
-      intro: `${matched.length} hedge funds, prop trading firms, and market makers currently have open roles mentioning <strong>${esc(tech.name)}</strong>: ${totalPostings} postings in all. Ranked by how many ${esc(tech.name)} roles each firm has open right now. <a href="${PREFIX}/tech-stack">See the full language heatmap →</a>`,
+      h1: `Quant firms hiring ${tech.name} developers`,
+      intro: `${matched.length} hedge funds, prop trading firms, and market makers have ${totalPostings} open roles that name <strong>${esc(tech.name)}</strong>, as of ${govDate(dataDate)}. <a href="${PREFIX}/tech-stack">Compare all languages</a>`,
       bodyHtml: `${kitTable(
-        `<th class="dk-num">#</th><th>Firm</th><th>Type</th><th class="dk-num">${esc(tech.name)} roles</th><th>Top locations</th>`,
+        `<th class="dk-num">#</th><th>Firm</th><th class="dk-hide-sm">Type</th><th class="dk-num">${esc(tech.name)} roles</th><th>Top locations</th>`,
         rows,
       )}
-<a class="seo-cta" href="${PREFIX}/tech-stack">Explore the interactive tech heatmap →</a>`,
+<a class="seo-cta" href="${PREFIX}/tech-stack">Explore the tech heatmap →</a>`,
     }),
+    { index: !isThin },
   );
 }
 
 // ── /location/<slug> ──────────────────────────────────────────────────────────
 
-// Same winnable pattern as /hiring and /tech: "quant jobs [city]" SERPs are
-// owned by LinkedIn/Indeed and unwinnable, but "which quant firms are hiring in
-// [city]" has no live data-backed page — a firm-ranked table is the gap we fill.
-// Keep these public city URLs stable as daily firm and posting counts change.
+// City pages have the site's best click-through. Keep these public city URLs stable as daily firm and posting counts change.
 
 
 const topLangs = (m, n = 3) =>
@@ -465,41 +479,42 @@ for (const loc of LOCATIONS) {
     .map((f) => ({ name: f.name, type: f.type, n: f.locs.get(loc.name), langs: f.langs }))
     .sort((a, b) => b.n - a.n);
   const totalPostings = matched.reduce((s, f) => s + f.n, 0);
-  // A city page ranks firms, so one with fewer than 3 firms or 20 roles would be thin; it is skipped until it grows.
-  if (matched.length < 3 || totalPostings < 20) continue;
+  // A city page ranks firms, so one with fewer than 3 firms or 20 roles is thin: it stays up but out of search.
+  const isThin = matched.length < 3 || totalPostings < 20;
   const rows = matched
     .map(
       (f, i) =>
-        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td>${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td>${esc(topLangs(f.langs))}</td></tr>`,
+        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td class="dk-hide-sm">${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td>${esc(topLangs(f.langs))}</td></tr>`,
     )
     .join("\n");
   write(
     `/location/${loc.slug}`,
     page({
       pathname: `/location/${loc.slug}`,
-      title: `Quant Firms Hiring in ${loc.name} (${monthYear}, Live Data) | Quant Jobs`,
-      description: `${matched.length} hedge funds, prop shops, and market makers with open quant roles in ${loc.name} — ${totalPostings} postings, ranked by firm. Live data updated daily.`,
+      noindex: isThin,
+      title: fitTitle(`Quant Jobs in ${loc.name}: ${totalPostings} Open Roles (${monthYear})`),
+      description: fitDescription(`${totalPostings} open quant and tech roles in ${loc.name} at ${matched.length} hedge funds and trading firms, ranked by firm.`, "Read daily from their careers sites."),
       jsonLd: datasetLd(
         `Quant firms hiring in ${loc.name}`,
         `${matched.length} quant firms with open roles in ${loc.name} (${totalPostings} postings).`,
         `${BASE}/location/${loc.slug}`,
       ),
-      h1: `Quant Firms Hiring in ${loc.name}`,
-      intro: `${matched.length} hedge funds, prop trading firms, and market makers currently have open roles in <strong>${esc(loc.name)}</strong>: ${totalPostings} postings in all, ranked by how many ${esc(loc.name)} roles each firm has open right now. <a href="${PREFIX}/locations">Compare all locations →</a>`,
+      h1: `Quant jobs in ${loc.name}`,
+      intro: `${matched.length} hedge funds, prop trading firms, and market makers have <strong>${totalPostings} open quant and tech roles in ${esc(loc.name)}</strong>, as of ${govDate(dataDate)}. <a href="${PREFIX}/locations">Compare all locations</a>`,
       bodyHtml: `${kitTable(
-        `<th class="dk-num">#</th><th>Firm</th><th>Type</th><th class="dk-num">${esc(loc.name)} roles</th><th>Top tech</th>`,
+        `<th class="dk-num">#</th><th>Firm</th><th class="dk-hide-sm">Type</th><th class="dk-num">${esc(loc.name)} roles</th><th>Top tech</th>`,
         rows,
       )}
-<a class="seo-cta" href="${PREFIX}">Filter all ${jobs.length.toLocaleString()} roles →</a>`,
+<a class="seo-cta" href="${PREFIX}">Search all ${boardStr} roles →</a>`,
     }),
+    { index: !isThin },
   );
 }
 
 // ── /<role>-jobs — role hub pages ─────────────────────────────────────────────
 //
-// OpenQuant's highest-value play: exact-match landing pages for the top role
-// queries ("quant researcher jobs", "quant developer jobs", ...). Ours carry a
-// live firm-ranked table + disclosed-comp stats instead of a plain job list.
+// Landing pages for the main role searches ("quant researcher jobs"), with firms ranked by open roles and the median
+// salary.
 
 const median = (arr) => {
   if (!arr.length) return null;
@@ -516,14 +531,14 @@ for (const role of ROLES) {
     .filter((f) => f.roles.has(role.key))
     .map((f) => ({ name: f.name, type: f.type, n: f.roles.get(role.key), locs: f.locs }))
     .sort((a, b) => b.n - a.n);
-  if (matched.length < 8) continue;
+  const isThin = matched.length < 8;
   const totalPostings = matched.reduce((s, f) => s + f.n, 0);
-  const salaries = jobs.filter((j) => j.roleCategory === role.key && j.salary).map((j) => j.salary);
+  const salaries = quantJobs.filter((j) => j.roleCategory === role.key && j.salary).map((j) => j.salary);
   const medSal = salaries.length >= 15 ? median(salaries) : null;
   const rows = matched
     .map(
       (f, i) =>
-        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td>${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td>${esc(topLocs(f.locs))}</td></tr>`,
+        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td class="dk-hide-sm">${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td>${esc(topLocs(f.locs))}</td></tr>`,
     )
     .join("\n");
   const roleLabel = role.key === "hft_systems" ? "HFT" : `${role.name}`;
@@ -531,28 +546,31 @@ for (const role of ROLES) {
     `/${role.slug}`,
     page({
       pathname: `/${role.slug}`,
-      title: `${role.name} Jobs at Quant Firms (${monthYear}): ${totalPostings} Live Roles | Quant Jobs`,
-      description: `${totalPostings} open ${role.name} roles at ${matched.length} hedge funds, prop shops, and market makers, ranked by firm${medSal ? `. Median disclosed salary ${fmtSal(medSal)}` : ""}. Live data updated daily.`,
+      noindex: isThin,
+      title: fitTitle(`${role.name} Jobs: ${totalPostings} Open Roles (${monthYear})`, `${role.name} Jobs: ${totalPostings} Open Roles`),
+      description: fitDescription(`${totalPostings} open ${role.name} roles at ${matched.length} hedge funds and trading firms, ranked by firm.`, medSal && `Median base salary ${fmtSal(medSal)}.`, "Updated daily."),
       jsonLd: datasetLd(
         `${role.name} jobs at quant firms`,
         `${totalPostings} open ${role.name} roles across ${matched.length} quant firms.`,
         `${BASE}/${role.slug}`,
       ),
-      h1: `${role.name} Jobs at Quant Firms`,
-      intro: `${matched.length} hedge funds, prop trading firms, and market makers currently have <strong>${totalPostings} open ${esc(roleLabel)} roles</strong>, ranked below by how many each firm has open right now.${medSal ? ` Median disclosed salary: <strong>${fmtSal(medSal)}</strong> (${salaries.length} postings with published comp — see <a href="${PREFIX}/salaries">quant salaries</a>).` : ""} <a href="${PREFIX}">Filter all roles →</a>`,
+      h1: `${role.name} jobs at quant firms`,
+      intro: `${matched.length} hedge funds, prop trading firms and market makers have <strong>${totalPostings} open ${esc(roleLabel)} roles</strong>, as of ${govDate(dataDate)}.${medSal ? ` The median base salary is <strong>${fmtSal(medSal)}</strong>, from ${salaries.length} postings with yearly pay in US dollars. <a href="${PREFIX}/salaries">All quant salaries</a>` : ""}`,
       bodyHtml: `${kitTable(
-        `<th class="dk-num">#</th><th>Firm</th><th>Type</th><th class="dk-num">Open roles</th><th>Top locations</th>`,
+        `<th class="dk-num">#</th><th>Firm</th><th class="dk-hide-sm">Type</th><th class="dk-num">Open roles</th><th>Top locations</th>`,
         rows,
       )}
-<a class="seo-cta" href="${PREFIX}">Browse all ${jobs.length.toLocaleString()} quant roles →</a>`,
+<a class="seo-cta" href="${PREFIX}">Search all ${boardStr} roles →</a>`,
     }),
+    { index: !isThin },
   );
 }
 
 // ── /salaries — live disclosed-comp data ──────────────────────────────────────
 
 {
-  const disclosed = jobs.filter((j) => j.salary);
+  const disclosed = quantJobs.filter((j) => j.salary);
+  const withPay = quantJobs.filter((j) => j.pay).length;
   const byRole = ROLES.map((r) => {
     const sal = disclosed.filter((j) => j.roleCategory === r.key).map((j) => j.salary);
     return { name: r.name, slug: r.slug, n: sal.length, med: median(sal) };
@@ -569,7 +587,7 @@ for (const role of ROLES) {
     const sal = disclosed.filter((j) => j.seniorityLevel === key).map((j) => j.salary);
     return { label, n: sal.length, med: median(sal) };
   }).filter((r) => r.n >= 10);
-  const byFirm = [...firms.values()]
+  const firmPay = [...firms.values()]
     .map((f) => {
       const sal = disclosed.filter((j) => j.firmName === f.name).map((j) => j.salary);
       return {
@@ -596,10 +614,10 @@ for (const role of ROLES) {
       (r) => `<tr><td>${esc(r.label)}</td><td class="dk-num">${r.n}</td><td class="dk-num">${fmtSal(r.med)}</td></tr>`,
     )
     .join("\n");
-  const firmRows = byFirm
+  const firmRows = firmPay
     .map(
       (f, i) =>
-        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td>${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td class="dk-num">${fmtSal(f.med)}</td><td class="dk-num">${fmtSal(f.min)}–${fmtSal(f.max)}</td></tr>`,
+        `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td class="dk-hide-sm">${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.n}</td><td class="dk-num">${fmtSal(f.med)}</td><td class="dk-num">${fmtSal(f.min)} to ${fmtSal(f.max)}</td></tr>`,
     )
     .join("\n");
 
@@ -607,25 +625,25 @@ for (const role of ROLES) {
     "/salaries",
     page({
       pathname: "/salaries",
-      title: `Quant Salaries (${monthYear}): Live Comp Data from ${disclosed.length} Job Postings | Quant Jobs`,
-      description: `Quant compensation from ${disclosed.length} live job postings that disclose salary: medians by role, seniority, and firm (${byFirm.length} firms). Base salary only, updated daily.`,
+      title: fitTitle(`Quant Salaries: Median Base Pay by Role and Firm (${monthYear})`, "Quant Salaries: Median Base Pay by Role and Firm"),
+      description: fitDescription(`Base salaries from ${disclosed.length} open quant and tech roles that state them: medians by role, seniority and firm.`, "Bonuses are not included."),
       jsonLd: datasetLd(
-        "Quant salaries: live disclosed compensation",
-        `Disclosed base salaries from ${disclosed.length} live quant job postings.`,
+        "Quant salaries",
+        `Base salaries stated in ${disclosed.length} open quant job postings.`,
         `${BASE}/salaries`,
       ),
-      h1: "Quant Salaries: Live Disclosed Comp",
-      intro: `Base-salary figures published in <strong>${disclosed.length}</strong> of the ${jobs.length.toLocaleString()} live postings we track (${Math.round((disclosed.length / jobs.length) * 100)}% disclose comp, mostly NYC-based roles where pay-transparency laws apply). Median across all disclosed postings: <strong>${fmtSal(median(disclosed.map((j) => j.salary)))}</strong>. Excludes bonus and PnL-linked comp, which dominate at senior levels.`,
+      h1: "Quant salaries",
+      intro: `The median base salary is <strong>${fmtSal(median(disclosed.map((j) => j.salary)))}</strong>, from ${disclosed.length} open roles that state yearly pay in US dollars. ${Math.round((withPay / quantJobs.length) * 100)}% of the ${boardStr} open quant and tech roles state any pay. Bonuses are not included.`,
       bodyHtml: `<h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">By role</h2>
 ${kitTable(`<th>Role</th><th class="dk-num">Postings</th><th class="dk-num">Median base</th>`, roleRows)}
 <h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">By seniority</h2>
 ${kitTable(`<th>Seniority</th><th class="dk-num">Postings</th><th class="dk-num">Median base</th>`, senRows)}
-<h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">By firm (3+ disclosed postings)</h2>
+<h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">By firm, 3 or more roles with pay</h2>
 ${kitTable(
-  `<th class="dk-num">#</th><th>Firm</th><th>Type</th><th class="dk-num">Postings</th><th class="dk-num">Median base</th><th class="dk-num">Range</th>`,
+  `<th class="dk-num">#</th><th>Firm</th><th class="dk-hide-sm">Type</th><th class="dk-num">Postings</th><th class="dk-num">Median base</th><th class="dk-num">Range</th>`,
   firmRows,
 )}
-<a class="seo-cta" href="${PREFIX}">Browse all ${jobs.length.toLocaleString()} quant roles →</a>`,
+<a class="seo-cta" href="${PREFIX}">Search all ${boardStr} roles →</a>`,
     }),
   );
 }
@@ -869,31 +887,27 @@ const applicantCountriesFor = (places) =>
     name: COUNTRY_NAMES.of(country),
   }));
 
-// Pay-transparency ranges published in the posting text itself. Only the
-// employer's own numbers qualify for baseSalary (Google forbids estimates
-// there), so this stays keyword-anchored and bounded to plausible annual
-// comp; portfolio sizes ("manage $2B") never match.
-const SALARY_RANGE =
-  /(?:base salary|salary|compensation|pay)[^$£€]{0,80}([$£€])\s?([\d,]{5,9})(?:\s?(?:-|–|to)\s?)(?:[$£€]\s?)?([\d,]{5,9})/i;
-const CURRENCY = { $: "USD", "£": "GBP", "€": "EUR" };
-function salaryFromDescription(html) {
-  const m = String(html || "")
-    .replace(/<[^>]+>/g, " ")
-    .match(SALARY_RANGE);
-  if (!m) return null;
-  const lo = Number(m[2].replace(/,/g, ""));
-  const hi = Number(m[3].replace(/,/g, ""));
-  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 40_000 || hi > 2_500_000 || hi < lo) return null;
-  return {
+// Google asks for the employer's own figures here, in the currency and period the posting states.
+const baseSalaryOf = (pay) =>
+  pay && {
     "@type": "MonetaryAmount",
-    currency: CURRENCY[m[1]],
-    value: { "@type": "QuantitativeValue", minValue: lo, maxValue: hi, unitText: "YEAR" },
+    currency: pay.currency,
+    value: {
+      "@type": "QuantitativeValue",
+      ...(pay.min === pay.max ? { value: pay.min } : { minValue: pay.min, maxValue: pay.max }),
+      unitText: pay.period.toUpperCase(),
+    },
   };
-}
 
 const SENIORITY_LABEL = { junior: "Junior", mid: "Mid-level", senior: "Senior", lead: "Lead", executive: "Executive" };
 const WORK_MODE_LABEL = { onsite: "On-site", hybrid: "Hybrid", remote: "Remote" };
 
+const jobListItem = (j) =>
+  `<li><a href="${PREFIX}/job/${esc(j.slug)}">${esc(j.jobTitle)}</a>, ${esc(j.firmName)}${j.locations?.[0] ? `, ${esc(j.locations[0])}` : ""}</li>`;
+const jobList = (title, list) => (list.length ? `<section class="seo-list"><h2>${title}</h2><ul>${list.map(jobListItem).join("")}</ul></section>` : "");
+const linked = jobs.filter((j) => j.slug).map((j) => ({ ...j, title: j.jobTitle }));
+
+const unmarked = { undated: 0, "no location": 0, "remote without a country": 0 };
 let jobPages = 0;
 const jobSitemapEntries = [];
 for (const j of jobs) {
@@ -905,20 +919,15 @@ for (const j of jobs) {
   const locStr = (j.locations || []).join(", ");
   const jobLocations = dedupePlaces((j.locations || []).flatMap(splitLocations).map(placeFor));
   const applicantLocationRequirements = applicantCountriesFor(jobLocations);
-  // A remote posting with no locations at all ships without markup (see canMarkUp); listed
-  // locations that fail to normalize to a country are a normalization bug, so fail the build.
-  if (j.datePosted && j.workMode === "remote" && locStr && !applicantLocationRequirements.length) {
-    throw new Error(`Remote JobPosting ${j.slug} has no normalized applicant country for locations: ${locStr}`);
-  }
   const chips = [
     j.firmName,
     FIRM_TYPE_LABEL[j.firmType],
     locStr,
     SENIORITY_LABEL[j.seniorityLevel],
     WORK_MODE_LABEL[j.workMode],
-    j.salary ? `$${Math.round(j.salary / 1000)}k` : null,
+    payText(j.pay),
     j.datePosted ? `Posted ${govDate(j.datePosted)}` : null,
-    j.sourceDate ? `Source snapshot ${govDate(j.sourceDate)}` : null,
+    `On the firm's careers site on ${govDate(j.sourceDate)}`,
   ].filter(Boolean);
 
   // JobPosting structured data. Google requires datePosted AND a location
@@ -926,9 +935,9 @@ for (const j of jobs) {
   // so a posting missing either cannot produce a valid item. Those pages ship with
   // no structured data rather than an invalid JobPosting or a Dataset claiming a
   // single job listing is a dataset, which is what Google was rejecting.
-  const canMarkUp =
-    Boolean(j.datePosted) &&
-    (jobLocations.length > 0 || (j.workMode === "remote" && applicantLocationRequirements.length > 0));
+  const isRemote = j.workMode === "remote";
+  const canMarkUp = Boolean(j.datePosted) && jobLocations.length > 0 && (!isRemote || applicantLocationRequirements.length > 0);
+  if (!canMarkUp) unmarked[!j.datePosted ? "undated" : !jobLocations.length ? "no location" : "remote without a country"]++;
   const jsonLd = canMarkUp
     ? {
         "@context": "https://schema.org",
@@ -941,25 +950,15 @@ for (const j of jobs) {
           name: j.firmName,
           ...(j.companyLogo ? { logo: j.companyLogo } : {}),
         },
-        ...(jobLocations.length ? { jobLocation: jobLocations } : {}),
-        ...(j.workMode === "remote"
+        jobLocation: jobLocations,
+        ...(isRemote
           ? {
               jobLocationType: "TELECOMMUTE",
               applicantLocationRequirements,
             }
           : {}),
         employmentType: employmentType(j.jobType, j.jobTitle),
-        ...(j.salary
-          ? {
-              baseSalary: {
-                "@type": "MonetaryAmount",
-                currency: "USD",
-                value: { "@type": "QuantitativeValue", value: j.salary, unitText: "YEAR" },
-              },
-            }
-          : salaryFromDescription(desc)
-            ? { baseSalary: salaryFromDescription(desc) }
-            : {}),
+        ...(j.pay ? { baseSalary: baseSalaryOf(j.pay) } : {}),
         directApply: false,
         url: `${BASE}/job/${j.slug}`,
       }
@@ -969,8 +968,17 @@ for (const j of jobs) {
     `/job/${j.slug}`,
     page({
       pathname: `/job/${j.slug}`,
-      title: `${j.jobTitle} at ${j.firmName}${locStr ? ` – ${(j.locations || [])[0]}` : ""} | Quant Jobs`,
-      description: `${j.jobTitle} at ${j.firmName}${locStr ? ` (${locStr})` : ""}. From the firm's careers page. Check availability with the employer. One of ${jobs.length.toLocaleString()} open quant roles tracked daily.`,
+      title: fitTitle(
+        ...(locStr ? [`${j.jobTitle} at ${j.firmName}, ${j.locations[0]}`] : []),
+        `${j.jobTitle} at ${j.firmName}`,
+        `${j.jobTitle.slice(0, Math.max(20, 54 - j.firmName.length)).replace(/[\s,;:(-]+\S*$/, "")}… at ${j.firmName}`,
+      ),
+      description: fitDescription(
+        `${j.jobTitle} at ${j.firmName}${j.locations?.length ? ` in ${j.locations.slice(0, 2).join(" and ")}` : ""}.`,
+        j.pay && `Pay: ${payText(j.pay)}.`,
+        j.datePosted && `Posted ${govDate(j.datePosted)}.`,
+        "Full description and a link to apply on the firm's own site.",
+      ),
       jsonLd,
       h1: j.jobTitle,
       crumbs: [[PREFIX, "Quant Jobs"], [`${PREFIX}/firm/${firmSlugify(j.firmName)}`, `${j.firmName} careers`], [null, j.jobTitle]],
@@ -980,20 +988,15 @@ for (const j of jobs) {
   <span class="dk-hint" style="margin-left:12px">Applications go to ${esc(j.firmName)}'s own site.</span>
 </p>
 <article class="seo-jd">${desc}</article>
-<p class="seo-back"><a href="${PREFIX}/firm/${firmSlugify(j.firmName)}">All open roles at ${esc(j.firmName)}</a> · <a href="${PREFIX}">Browse all quant roles</a></p>`,
+${jobList("Similar roles at other firms", similarRoles(j.jobTitle, linked.filter((o) => o.firmName !== j.firmName), 5))}
+<p class="seo-back"><a href="${PREFIX}/firm/${firmSlugify(j.firmName)}">All open jobs at ${esc(j.firmName)}</a> · <a href="${PREFIX}">Search all quant jobs</a></p>`,
     }),
   );
-  jobSitemapEntries.push({ path: `/job/${j.slug}`, lastmod: j.datePosted || today });
+  jobSitemapEntries.push({ path: `/job/${j.slug}`, lastmod: j.dateAdded ?? j.datePosted });
   jobPages++;
 }
-console.log(`job pages: ${jobPages}`);
+console.log(`job pages: ${jobPages}; without JobPosting data: ${JSON.stringify(unmarked)}`);
 
-// ── /firm/<slug> — one page per firm, linking that firm's job pages ───────────
-// Without this the 4k+ /job/ pages are reachable only from the sitemap, which
-// Google treats as "Discovered - currently not indexed". Each firm page lists
-// the firm's open roles (linked), and the firm names in every aggregate table
-// above now link here — a crawl path from indexed pages down to each job page.
-// Also a strong "<firm> quant jobs" landing page in its own right.
 // Sortable-header helpers for the static tables. Click-to-sort is wired in
 // oss-chart.js (dataset CSP blocks inline JS); sortable cells carry a
 // data-sort attribute so the JS sorts on raw values, not formatted text.
@@ -1013,9 +1016,9 @@ const sortableTable = (head, rows, cls = "") =>
 
 // ── /firm/<slug> ─────────────────────────────────────────────────────────────
 // Search Console (Jun to Sep 2026): firm pages drew 36k impressions at about position 7, mostly for "<firm> careers",
-// and 32 clicks. The title answered a different question ("Quant Jobs") and gave no reason to pick us over the
-// firm's own careers site. So the page now leads with "careers", and with what only we have: how many roles are
-// open, how many are new, internships and disclosed pay, and where the firm hires, before the full list.
+// and 32 clicks. So the title and the first sentence answer that search with the number of open jobs, and the page adds
+// what the firm's own site doesn't: how many are new, internships and pay, and where it hires. A firm that lists
+// nothing, or whose careers page we could not read, keeps its page and says so.
 const kFmt = (v) => `$${Math.round(v / 1000)}k`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // The kit's headline row (figures.css), rendered as static HTML.
@@ -1032,22 +1035,58 @@ const sectionHeading = (title, desc) =>
 // page set together, in place of a block of footer links.
 const cityLink = (c) => {
   const loc = LOCATIONS.find((l) => l.name === c);
-  return loc && written.includes(`/location/${loc.slug}`) ? `<a href="${PREFIX}/location/${loc.slug}">${esc(c)}</a>` : esc(c);
+  return loc && written.has(`/location/${loc.slug}`) ? `<a href="${PREFIX}/location/${loc.slug}">${esc(c)}</a>` : esc(c);
 };
+// A posting without a full description has no page here and links to the firm.
+const jobLink = (j) =>
+  written.has(`/job/${j.slug}`)
+    ? `<a href="${PREFIX}/job/${esc(j.slug)}">${esc(j.jobTitle)}</a>`
+    : `<a href="${esc(j.applyUrl || j.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(j.jobTitle)}</a>`;
 const roleLink = (key) => {
   const role = ROLES.find((r) => r.key === key);
   const label = esc(ROLE_LABELS[key] ?? key);
-  return role && written.includes(`/${role.slug}`) ? `<a href="${PREFIX}/${role.slug}">${label}</a>` : label;
+  return role && written.has(`/${role.slug}`) ? `<a href="${PREFIX}/${role.slug}">${label}</a>` : label;
 };
 
-let firmPages = 0;
-for (const f of ranked) {
-  if (!f.slug) continue;
-  // Only link jobs that actually got a page (same guard as the job loop).
-  const linkable = f.jobs
-    .filter((j) => j.slug && descriptions[j.id] && (j.applyUrl || j.url))
-    .sort((a, b) => (b.datePosted || "").localeCompare(a.datePosted || ""));
-  if (!linkable.length) continue;
+/** Other firms of the same kind with open roles, for a firm page that has none. */
+const peers = (name, type) => ranked.filter((f) => f.type === type && f.name !== name).slice(0, 8);
+function writeFirmWithoutJobs({ name, type, sourceDate, status }) {
+  const slug = firmSlugify(name);
+  const isUnread = status === "unread";
+  write(
+    `/firm/${slug}`,
+    page({
+      pathname: `/firm/${slug}`,
+      noindex: true,
+      title: fitTitle(isUnread ? `${name} Careers` : `${name} Careers: No Open Jobs (${monthYear})`),
+      description: isUnread
+        ? `We could not read ${name}'s careers site recently, so its number of open jobs is unknown.`
+        : `${name} lists no open jobs on its careers site as of ${govDate(sourceDate)}.`,
+      h1: `${name} careers`,
+      crumbs: [[PREFIX, "Quant Jobs"], [`${PREFIX}/hiring`, "Firms"], [null, `${name} careers`]],
+      intro: isUnread
+        ? `We could not read ${esc(name)}'s careers site ${sourceDate ? `since ${govDate(sourceDate)}` : "yet"}, so its number of open jobs is unknown.`
+        : `${esc(name)} lists no open jobs on its careers site, as of ${govDate(sourceDate)}.`,
+      bodyHtml: `<section class="seo-list"><h2>Similar firms with open jobs</h2><ul>${peers(name, type)
+        .map((f) => `<li>${firmLink(f.name)}, ${plural(f.count, "quant and tech role")}</li>`)
+        .join("")}</ul></section>
+<p class="seo-back"><a href="${PREFIX}/hiring">All firms by open roles</a> · <a href="${PREFIX}">Search all quant jobs</a></p>`,
+    }),
+    { index: false },
+  );
+}
+
+const firmPages = { open: 0, none: 0, unread: 0 };
+for (const covering of covered) {
+  firmPages[covering.status]++;
+  const f = allRoles.get(covering.name);
+  if (!f) {
+    writeFirmWithoutJobs(covering);
+    continue;
+  }
+  const listed = f.jobs.toSorted((a, b) => (b.datePosted || "").localeCompare(a.datePosted || ""));
+  const quantCount = firms.get(f.name)?.count ?? 0;
+  const otherCount = f.count - quantCount;
   const typeLabel = FIRM_TYPE_LABEL[f.type] ?? "finance firm";
   const where = topLocs(f.locs);
   // Some firms publish no posting dates (the exporter clears placeholder ones), so "new" figures are only shown for
@@ -1058,18 +1097,17 @@ for (const f of ranked) {
   const interns2027 = interns.filter((j) => /2027/.test(j.jobTitle || "")).length;
   const pay = f.jobs.map((j) => j.salary).filter((v) => typeof v === "number" && v > 0);
   const medianPay = median(pay);
-  const topRoles = [...f.roles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const topRoles = [...f.roles.entries()].filter(([key]) => key !== "other").sort((a, b) => b[1] - a[1]).slice(0, 3);
   const cities = [...f.locs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const newest = linkable[0]?.datePosted;
-  const dates = [...new Set(f.jobs.map(j => j.sourceDate).filter(Boolean))].sort();
-  const snapshot = dates.length > 1 ? `Source snapshots from ${govDate(dates[0])} to ${govDate(dates.at(-1))}.`
-    : dates.length ? `Source snapshot from ${govDate(dates[0])}.` : "";
+  const newest = listed[0]?.datePosted;
+  const readOn = covering.sourceDate;
+  const isBehind = daysAgo(readOn) > 2;
 
   const headlines = keyFigures(
     [
-      { label: "Open roles", value: String(f.count), note: typeLabel },
+      { label: "Open jobs", value: String(f.count), note: otherCount ? `${quantCount} quant and tech` : "All quant and tech" },
       dated.length
-        ? { label: "Posted in the last 30 days", value: String(fresh), note: `${Math.round((fresh / f.count) * 100)}% of open roles` }
+        ? { label: "Posted in the last 30 days", value: String(fresh), note: `${Math.round((fresh / f.count) * 100)}% of open jobs` }
         : { label: "Posted in the last 30 days", value: "Not published", note: "The firm's postings carry no date" },
       {
         label: "Internships",
@@ -1077,98 +1115,219 @@ for (const f of ranked) {
         note: interns.length ? `${interns2027} name 2027` : "None open right now",
       },
       {
-        label: "Median disclosed base",
+        label: "Median base salary",
         value: medianPay ? kFmt(medianPay) : "Not disclosed",
-        note: pay.length ? `From ${plural(pay.length, "posting")} with pay` : "No posting prints a salary",
+        note: pay.length ? `From ${plural(pay.length, "posting")}` : "No yearly pay in US dollars",
       },
     ],
     newest
-      ? `Newest role posted ${govDate(newest)}. ${snapshot}`
-      : `The firm does not publish posting dates. ${snapshot}`,
+      ? `Newest job posted ${govDate(newest)}. Careers site read ${govDate(readOn)}.`
+      : `The firm does not publish posting dates. Careers site read ${govDate(readOn)}.`,
   );
   // Internships get their own section: "<firm> internship" and "<firm> quant internship" are common searches that
   // landed on these pages without the word appearing anywhere. Intern pay is shown where the posting prints it.
   const internRows = interns
-    .filter((j) => j.slug && descriptions[j.id])
-    .sort((a, b) => (b.datePosted || "").localeCompare(a.datePosted || ""));
-  const internPay = internRows.some((j) => j.salary);
+    .toSorted((a, b) => (b.datePosted || "").localeCompare(a.datePosted || ""));
+  const internPay = internRows.some((j) => j.pay);
   const internSection = internRows.length
     ? `<section class="firm-section">${sectionHeading(
         `${esc(f.name)} internships`,
-        `${plural(interns.length, "open internship")}${interns2027 ? `, ${interns2027} for 2027` : ""}.${internPay ? " Pay is the annual base the posting prints." : ""}`,
+        `${plural(interns.length, "open internship")}${interns2027 ? `, ${interns2027} for 2027` : ""}.`,
       )}${kitTable(
         `<th>Internship</th><th>Location</th>${internPay ? `<th class="dk-num dk-hide-sm">Pay</th>` : ""}`,
         internRows
           .slice(0, 25)
           .map(
             (j) =>
-              `<tr><td><a href="${PREFIX}/job/${esc(j.slug)}">${esc(j.jobTitle)}</a></td><td>${esc((j.locations || []).slice(0, 2).join(", "))}</td>${internPay ? `<td class="dk-num dk-hide-sm">${j.salary ? kFmt(j.salary) : ""}</td>` : ""}</tr>`,
+              `<tr><td>${jobLink(j)}</td><td>${esc((j.locations || []).slice(0, 2).join(", "))}</td>${internPay ? `<td class="dk-num dk-hide-sm">${esc(payText(j.pay))}</td>` : ""}</tr>`,
           )
           .join("\n"),
-      )}${internRows.length > 25 ? `<p class="dk-hint">Showing 25 of ${internRows.length} internships; all are in the table below.</p>` : ""}</section>`
+      )}${internRows.length > 25 ? `<p class="dk-hint">Showing 25 of ${internRows.length} internships; the tables below list all of them.</p>` : ""}</section>`
     : "";
 
   // Summary list: the firm at a glance, one fact per row.
   const summary = `<dl class="firm-summary">
 <div><dt>Type</dt><dd>${esc(typeLabel.charAt(0).toUpperCase() + typeLabel.slice(1))}</dd></div>
 <div><dt>Hiring in</dt><dd>${cities.map(([c, n]) => `${cityLink(c)} (${n})`).join(", ")}</dd></div>
-<div><dt>Most open roles</dt><dd>${topRoles.map(([r, n]) => `${roleLink(r)} (${n})`).join(", ")}</dd></div>
+${topRoles.length ? `<div><dt>Most open roles</dt><dd>${topRoles.map(([r, n]) => `${roleLink(r)} (${n})`).join(", ")}</dd></div>` : ""}
 </dl>`;
 
-  // Same columns as the interactive Jobs table (minus the redundant Firm column), so drilling from a location or
-  // firm link lands on a familiar layout. Responsive hides approximate the SPA's.
-  const rows = linkable
-    .slice(0, 500)
-    .map(
-      (j) =>
-        `<tr><td><a href="${PREFIX}/job/${esc(j.slug)}">${esc(j.jobTitle)}</a></td><td class="dk-hide-sm">${esc(ROLE_LABELS[j.roleCategory] ?? j.roleCategory ?? "")}</td><td>${esc((j.locations || []).slice(0, 2).join(", "))}</td><td class="dk-hide-md" data-sort="${SENIORITY_ORDER.indexOf(j.seniorityLevel)}">${esc(SENIORITY_LABELS[j.seniorityLevel] ?? j.seniorityLevel ?? "")}</td><td class="dk-num dk-hide-md" data-sort="${j.salary ?? 0}">${j.salary ? kFmt(j.salary) : ""}</td><td class="dk-hide-md">${esc((j.programmingLanguages || []).slice(0, 3).join(", "))}</td><td class="dk-num firm-date" data-sort="${esc(j.datePosted || "")}">${esc(govDate(j.datePosted))}</td></tr>`,
-    )
-    .join("\n");
-  const roleCounts = topRoles.map(([r, n]) => `${n} ${ROLE_LABELS[r] ?? r}`).join(", ");
+  // The columns of the board's table, without the firm.
+  const row = (j) =>
+    `<tr><td>${jobLink(j)}</td><td class="dk-hide-sm">${esc(ROLE_LABELS[j.roleCategory] ?? j.roleCategory ?? "")}</td><td>${esc((j.locations || []).slice(0, 2).join(", "))}</td><td class="dk-hide-md" data-sort="${SENIORITY_ORDER.indexOf(j.seniorityLevel)}">${esc(SENIORITY_LABELS[j.seniorityLevel] ?? j.seniorityLevel ?? "")}</td><td class="dk-num dk-hide-md" data-sort="${yearlyUsd(j.pay) ?? 0}">${esc(payText(j.pay))}</td><td class="dk-hide-md">${esc((j.programmingLanguages || []).slice(0, 3).join(", "))}</td><td class="dk-num firm-date" data-sort="${esc(j.datePosted || "")}">${esc(govDate(j.datePosted))}</td></tr>`;
+  const roleTable = (list) =>
+    sortableFirmTable(
+      `${sortTh("Title", 0, "text")}${sortTh("Role", 1, "text", { cls: "dk-hide-sm" })}${sortTh("Location", 2, "text")}${sortTh("Seniority", 3, "num", { cls: "dk-hide-md" })}${sortTh("Pay", 4, "num", { num: true, cls: "dk-hide-md" })}${sortTh("Languages", 5, "text", { cls: "dk-hide-md" })}${sortTh("Posted", 6, "text", { num: true, active: true, dir: "desc" })}`,
+      list.map(row).join("\n"),
+    );
+  const isQuant = (j) => BOARD_ROLES.has(j.roleCategory);
+  const roleSection = (title, list) => (list.length ? `<section class="firm-section">${sectionHeading(title, "Newest first.")}${roleTable(list)}</section>` : "");
   write(
     `/firm/${f.slug}`,
     page({
       pathname: `/firm/${f.slug}`,
-      title: `${f.name} Careers: ${f.count} Open Quant Job${f.count === 1 ? "" : "s"} (${monthYear}) | Quant Jobs`,
-      description: `${f.name} is hiring for ${plural(f.count, "role")}${where ? ` in ${where}` : ""}: ${roleCounts}.${interns.length ? ` ${plural(interns.length, "internship")}.` : ""} ${dated.length ? `${fresh} posted in the last 30 days` : "Live roles"}${medianPay ? `, median disclosed base ${kFmt(medianPay)}` : ""}. ${snapshot}`,
-      jsonLd: datasetLd(`${f.name} open quant roles`, `${f.count} open roles at ${f.name}.`, `${BASE}/firm/${f.slug}`),
+      title: fitTitle(
+        `${f.name} Careers: ${plural(f.count, "Open Job")} (${monthYear})`,
+        `${f.name} Careers: ${plural(f.count, "Open Job")}`,
+      ),
+      description: fitDescription(
+        `${f.name} has ${plural(f.count, "open job")}${where ? ` in ${where}` : ""}${otherCount ? `, ${quantCount} of them quant and tech roles` : ""}.`,
+        dated.length && `${fresh} posted in the last 30 days.`,
+        interns.length && `${plural(interns.length, "internship")}.`,
+        medianPay && `Median base salary ${kFmt(medianPay)}.`,
+      ),
+      jsonLd: datasetLd(`${f.name} open jobs`, `${f.count} open jobs at ${f.name}.`, `${BASE}/firm/${f.slug}`),
       h1: `${f.name} careers`,
-      intro: `Roles listed on ${esc(f.name)}’s careers pages, including internships and disclosed pay. <a href="${PREFIX}/hiring">Compare all firms hiring</a>`,
+      crumbs: [[PREFIX, "Quant Jobs"], [`${PREFIX}/hiring`, "Firms"], [null, `${f.name} careers`]],
+      intro: `${esc(f.name)} has <strong>${plural(f.count, "open job")}</strong> on its careers site, as of ${govDate(readOn)}${otherCount ? `: ${plural(quantCount, "quant and tech role")} and ${plural(otherCount, "other")}` : ""}.${isBehind ? " We could not read the site since, so some may have closed." : ""}`,
       bodyHtml: `${headlines}
 ${summary}
 ${internSection}
-<section class="firm-section">${sectionHeading(`All ${plural(f.count, "open role")}`, "Newest first. Each role links to its details and the firm's apply page.")}${sortableFirmTable(
-        `${sortTh("Title", 0, "text")}${sortTh("Role", 1, "text", { cls: "dk-hide-sm" })}${sortTh("Location", 2, "text")}${sortTh("Seniority", 3, "num", { cls: "dk-hide-md" })}${sortTh("Salary", 4, "num", { num: true, cls: "dk-hide-md" })}${sortTh("Languages", 5, "text", { cls: "dk-hide-md" })}${sortTh("Posted", 6, "text", { num: true, active: true, dir: "desc" })}`,
-        rows,
-      )}${linkable.length > 500 ? `<p class="dk-hint">Showing 500 of ${f.count} open roles.</p>` : ""}</section>
+${roleSection(`${plural(quantCount, "quant and tech role")}`, listed.filter(isQuant))}
+${roleSection(`${plural(otherCount, "other open job")}`, listed.filter((j) => !isQuant(j)))}
+<p class="seo-back"><a href="${PREFIX}/hiring">Compare all firms by open roles</a> · <a href="${PREFIX}">Search all quant jobs</a></p>
 <script src="${PREFIX}/oss-chart.js" defer></script>`,
     }),
   );
-  firmPages++;
 }
-console.log(`firm pages: ${firmPages}`);
+console.log(`firm pages: ${JSON.stringify(firmPages)}`);
 
-// Bookmarks can outlive a posting. A removed job has no Apply link, JobPosting
-// schema, search entry or sitemap entry. The exporter drops notices after 30 days.
-const removed = JSON.parse(fs.readFileSync(path.join(DIST, "data/removed.json"), "utf8"));
-const currentSlugs = new Set(jobs.map(j => j.slug));
-for (const { slug, jobTitle, firmName } of removed) {
-  if (!/^[a-z0-9-]+$/.test(slug) || currentSlugs.has(slug)) continue;
-  const firm = `/firm/${firmSlugify(firmName)}`;
+// ── Addresses of closed and moved roles ──────────────────────────────────────
+//
+// removed.json: roles that closed in the last 30 days; each keeps a notice with the firm's other jobs and similar
+// roles, without JobPosting data and out of search. moved.json: old addresses of roles that are still open. Anything
+// older gets 404.html, which works out the firm from the address.
+const readData = (file) => JSON.parse(fs.readFileSync(path.join(DIST, "data", file), "utf8"));
+const currentSlugs = new Set(jobs.map((j) => j.slug));
+const isSlug = (slug) => /^[a-z0-9-]+$/.test(slug);
+for (const { slug, jobTitle, firmName, removed } of readData("removed.json")) {
+  if (!isSlug(slug) || currentSlugs.has(slug)) continue;
   const pathname = `/job/${slug}`;
-  const next = written.includes(firm)
-    ? `<a class="dk-btn seo-apply" href="${PREFIX}${firm}">View other jobs at ${esc(firmName)}</a>`
-    : `<a class="dk-btn seo-apply" href="${PREFIX}/">Browse quant jobs</a>`;
-  write(pathname, page({
+  const open = allRoles.get(firmName)?.count ?? 0;
+  // A list we could not read for two weeks is taken down, which says nothing about the jobs on it.
+  const isUnread = covered.find(({ name }) => name === firmName)?.status === "unread";
+  write(
     pathname,
-    noindex: true,
-    title: `${jobTitle} at ${firmName} | Listing unavailable`,
-    description: `This listing at ${firmName} is no longer available on Quant Jobs.`,
-    h1: jobTitle,
-    intro: `This listing at ${esc(firmName)} is no longer available on Quant Jobs.`,
-    bodyHtml: `<p>${next}</p>`,
-  }), { index: false });
+    page({
+      pathname,
+      noindex: true,
+      title: isUnread ? fitTitle(`${jobTitle} at ${firmName}`, jobTitle) : fitTitle(`Closed: ${jobTitle} at ${firmName}`, `Closed: ${jobTitle}`),
+      description: isUnread ? `We do not know whether this job at ${firmName} is still open.` : `This job at ${firmName} is no longer on the firm's careers site.`,
+      h1: jobTitle,
+      crumbs: [[PREFIX, "Quant Jobs"], ...(firmSlugByName.has(firmName) ? [[`${PREFIX}/firm/${firmSlugify(firmName)}`, `${firmName} careers`]] : []), [null, jobTitle]],
+      intro: isUnread
+        ? `We could not read ${esc(firmName)}'s careers site recently, so we do not know whether this job is still open.`
+        : `This job at ${esc(firmName)} is closed. It was no longer on the firm's careers site on ${govDate(removed)}.`,
+      bodyHtml: `<p>${
+        open
+          ? `<a class="dk-btn seo-apply" href="${PREFIX}/firm/${firmSlugify(firmName)}">See ${plural(open, "open job")} at ${esc(firmName)}</a>`
+          : `<a class="dk-btn seo-apply" href="${PREFIX}">Search all quant jobs</a>`
+      }</p>
+${jobList("Similar open roles", similarRoles(jobTitle, linked))}`,
+    }),
+    { index: false },
+  );
 }
+
+let movedPages = 0;
+for (const [from, to] of Object.entries(readData("moved.json"))) {
+  if (!isSlug(from) || currentSlugs.has(from) || !written.has(`/job/${to}`)) continue;
+  const url = `${BASE}/job/${to}`;
+  const dir = path.join(DIST, "job", from);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "index.html"),
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>This job has moved</title><link rel="canonical" href="${url}"><meta http-equiv="refresh" content="0;url=${PREFIX}/job/${to}"></head><body><p><a href="${PREFIX}/job/${to}">This job has moved</a></p></body></html>\n`,
+  );
+  movedPages++;
+}
+console.log(`moved job addresses: ${movedPages}`);
+
+// Vercel answers every unknown address with dist/404.html and status 404. The page has to work for any of them, so the
+// part about a closed job is filled in by closed-job.js: a job address starts with the firm's name or one of the names
+// its feed had. PAST_FIRM_SLUGS are the ones no current role carries any more.
+const PAST_FIRM_SLUGS = { mlp: "Millennium", bam: "Balyasny Asset Management", dvtrading: "DV Trading", arrowstreetcapital: "Arrowstreet Capital" };
+const feedNames = new Map([
+  ...Object.entries(PAST_FIRM_SLUGS),
+  ...covered.map(({ name }) => [firmSlugify(name), name]),
+  ...jobs.map((j) => [j.firmSlug, j.firmName]),
+]);
+fs.writeFileSync(
+  path.join(DIST, "data", "closed-jobs.json"),
+  JSON.stringify({
+    firms: Object.fromEntries(covered.map(({ name, roles }) => [name, { slug: firmSlugify(name), roles }])),
+    prefixes: Object.fromEntries(feedNames),
+  }),
+);
+fs.writeFileSync(
+  path.join(ROOT, "dist", "404.html"),
+  page({
+    pathname: "/404",
+    noindex: true,
+    canonical: false,
+    showCrumbs: false,
+    title: "Page not found | Quant Jobs",
+    description: "This page does not exist on Quant Jobs.",
+    h1: "Page not found",
+    intro: "This page does not exist. If you followed a link to a job, the job is closed.",
+    bodyHtml: `<p id="closed-job"><a class="dk-btn seo-apply" href="${PREFIX}">Search all quant jobs</a></p>
+<div id="closed-job-similar"></div>
+<section class="seo-list"><h2>Firms with the most open roles</h2><ul>${ranked
+      .slice(0, 10)
+      .map((f) => `<li>${firmLink(f.name)}, ${plural(f.count, "quant and tech role")}</li>`)
+      .join("")}</ul></section>
+<script src="${PREFIX}/closed-job.js" defer></script>`,
+  }),
+);
+fs.writeFileSync(
+  path.join(DIST, "closed-job.js"),
+  `// Written by scripts/prerenderSeo.mjs. On the 404 page of a job address: names the firm and lists similar open roles.
+(async () => {
+  const slug = (window.location.pathname.match(/^\\/quant\\/job\\/([a-z0-9-]+)/) || [])[1];
+  if (!slug) return;
+  ${similarRoles.toString()}
+  const read = async (file) => {
+    const response = await fetch("${PREFIX}/data/" + file);
+    if (!response.ok) throw new Error(file + ": HTTP " + response.status);
+    return response.json();
+  };
+  const [{ firms, prefixes }, search] = await Promise.all([read("closed-jobs.json"), read("search.json")]);
+  const prefix = Object.keys(prefixes).filter((name) => slug.startsWith(name + "-")).sort((a, b) => b.length - a.length)[0];
+  const name = prefixes[prefix];
+  const title = slug.slice(prefix ? prefix.length + 1 : 0).replace(/-[0-9a-f]{8}$/, "").replaceAll("-", " ");
+  const link = (href, text, className) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = text;
+    if (className) a.className = className;
+    return a;
+  };
+  document.querySelector("h1").textContent = "This job is closed";
+  document.title = "This job is closed | Quant Jobs";
+  document.querySelector(".seo-lede").textContent = "The job" + (name ? " at " + name : "") + " is no longer on the firm's careers site.";
+  const firm = firms[name];
+  if (firm && firm.roles)
+    document.getElementById("closed-job").replaceChildren(
+      link("${PREFIX}/firm/" + firm.slug, "See " + firm.roles + " open job" + (firm.roles === 1 ? "" : "s") + " at " + name, "dk-btn seo-apply"),
+    );
+  const roles = search.filter(({ group }) => group === "Jobs").map((entry) => ({ ...entry, title: entry.label }));
+  const similar = similarRoles(title, roles);
+  if (!similar.length) return;
+  const section = document.createElement("section");
+  section.className = "seo-list";
+  const heading = document.createElement("h2");
+  heading.textContent = "Similar open roles";
+  const list = document.createElement("ul");
+  for (const role of similar) {
+    const item = document.createElement("li");
+    item.append(link(role.href, role.title), ", " + role.hint.replace(" · ", ", "));
+    list.append(item);
+  }
+  section.append(heading, list);
+  document.getElementById("closed-job-similar").replaceChildren(section);
+})();
+`,
+);
 
 // ── insights-page nav (used by /open-source and /internships) ────────────────
 // The SPA's tabs, with Insights selected: it links to the /insights overview.
@@ -1226,20 +1385,16 @@ if (github.firms.length) {
     "/open-source",
     page({
       pathname: "/open-source",
-      title: `Quant Firms on GitHub: Open Source Leaderboard | Quant Jobs`,
-      description: `Which quant firms actually open-source? ${active.length} hedge funds, prop shops, and market makers ranked by GitHub footprint: ${totalRepos.toLocaleString()} public repos, ${fmtStars(totalStars)} stars. Updated daily.`,
-      jsonLd: datasetLd(
-        "Quant firms on GitHub: open-source footprint",
-        `GitHub org stats for ${active.length} quant firms.`,
-        `${BASE}/open-source`,
-      ),
-      h1: "Open Source Leaderboard",
-      intro: `Top quant firms with public GitHub orgs, ranked by total stars and activity across repositories.`,
+      title: fitTitle("Quant Firms on GitHub, Ranked by Stars"),
+      description: fitDescription(`${active.length} quant firms with public code on GitHub, ranked by stars: ${totalRepos.toLocaleString()} repositories, ${fmtStars(totalStars)} stars.`, "Most popular projects by firm."),
+      jsonLd: articleOf("open-source"),
+      h1: "Quant firms on GitHub",
+      intro: `${active.length} quant firms publish code on GitHub. Ranked by total stars, with their most popular projects.`,
       bodyHtml: `${sortableTable(leaderHead, leaderRows)}
-<p class="oss-attr">Source: <strong>kadoa.com/quant/open-source</strong> · live GitHub data, updated daily</p>
-<h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">Top Projects</h2>
+<p class="oss-attr">Data from GitHub.</p>
+<h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">Top projects</h2>
 ${sortableTable(repoHead, repoRows, "oss-projects")}
-<p class="oss-attr">Source: <strong>kadoa.com/quant/open-source</strong> · live GitHub data, updated daily</p>
+<p class="oss-attr">Data from GitHub.</p>
 ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no public repos yet: ${emptyOrgs.map((f) => `<a href="${esc(f.org_url)}" target="_blank" rel="noopener noreferrer">${esc(f.firm_name)}</a>`).join(", ")}.</p>` : ""}
 <script src="${PREFIX}/oss-chart.js" defer></script>`,
       navHtml: insightsNav(),
@@ -1260,7 +1415,7 @@ ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no pu
   const SHORT = { "Hudson River Trading": "HRT", "Susquehanna (SIG)": "SIG", "Qube RT (QRT)": "QRT", "Balyasny Asset Management": "Balyasny", "Brookfield Asset Management": "Brookfield", "Stevens Capital Management": "Stevens Capital" };
   const MIN_FIRM = 30;
   const MIN_ROLE = 80;
-  const described = jobs.filter((j) => descriptions[j.id] && AI_TYPES.includes(j.firmType));
+  const described = quantJobs.filter((j) => descriptions[j.id] && AI_TYPES.includes(j.firmType));
   const asks = (j) => j.aiAsk === "required" || j.aiAsk === "preferred";
   const pct = (a, n) => (n ? (100 * a) / n : 0);
   const fmtPct = (v) => `${v === 0 ? 0 : v < 10 ? v.toFixed(1) : Math.round(v)}%`;
@@ -1370,11 +1525,11 @@ ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no pu
       "/ai-tools",
       page({
         pathname: "/ai-tools",
-        title: "AI Tools in Quant Job Postings, by Firm and Role | Quant Jobs",
-        description: `Which quant firms ask candidates to use AI tools like Claude, Copilot or ChatGPT: ${fmtPct(pct(all.ask, all.n))} of ${all.n.toLocaleString()} open postings, from ${fmtPct(prop.share)} at prop trading firms to ${fmtPct(am.share)} at asset managers. Updated daily.`,
-        jsonLd: datasetLd("AI tools in quant job postings", "Share of open quant-firm job postings that ask candidates to use AI tools, by firm, firm type and role.", `${BASE}/ai-tools`),
+        title: fitTitle("AI Tools in Quant Job Postings, by Firm and Role"),
+        description: fitDescription(`${fmtPct(pct(all.ask, all.n))} of ${all.n.toLocaleString()} open quant and tech roles ask for AI tools like Claude or Copilot. Shares by firm, firm type and role.`),
+        jsonLd: articleOf("ai-tools"),
         h1: "AI tools in quant job postings",
-        intro: `${fmtPct(pct(all.ask, all.n))} of open postings at quant firms ask candidates to use AI tools like Claude, Copilot or ChatGPT in the job: ${fmtPct(prop.share)} at prop trading firms, ${fmtPct(am.share)} at asset managers. Quant researchers are asked least of any role.`,
+        intro: `${fmtPct(pct(all.ask, all.n))} of open postings at quant firms ask candidates to use AI tools like Claude, Copilot or ChatGPT in the job: ${fmtPct(prop.share)} at prop trading firms, ${fmtPct(am.share)} at asset managers. Of all roles, ${(ROLE_LABELS[rolesAi.at(-1).key] ?? rolesAi.at(-1).key).toLowerCase()} asks least.`,
         ogImage: "og-ai-tools.png",
         bodyHtml: [
           card(
@@ -1477,193 +1632,7 @@ ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no pu
   );
 }
 
-// ── /internships — the live quant intern market ──────────────────────────────
-// SERP gap: "quant internships 2027" queries land on stale megathreads; nobody
-// tracks the live cycle. The URL is served by the SPA (src/InternshipsView.jsx,
-// path-routed in App.jsx); these ranked tables are injected after #root in the
-// built internships.html shell for crawlers and no-JS visitors. Companion share
-// card: kadoa-backend services/custom/datasets/jobs/scripts/buildInternshipCycle.ts
-// (keep the panel definitions and city filter in sync).
-let internshipsSeoSection = null;
-{
-  // Quant roles only, same set as the SPA (src/App.jsx QUANT_ROLES) and the
-  // share card, so the tables match the live view above them. Drops the
-  // marketing, ETF sales, legal, and investor-relations internships these firms
-  // also post: real jobs, not quant internships.
-  const QUANT_ROLES = new Set([
-    "quantitative_research",
-    "quantitative_trading",
-    "quantitative_development",
-    "hft_systems",
-    "machine_learning",
-    "data_science",
-    "software_engineering",
-    "risk_management",
-    "portfolio_management",
-  ]);
-  const interns = jobs.filter((j) => j.seniorityLevel === "intern" && QUANT_ROLES.has(j.roleCategory));
-  if (interns.length) {
-    const names2027 = (j) => /2027/.test(j.jobTitle);
-    const target2027 = interns.filter(names2027).length;
-    const target2026 = interns.filter((j) => /2026/.test(j.jobTitle)).length;
-    const internFirms = new Set(interns.map((j) => j.firmName));
-
-    const rankTags = (tagsForJob) => {
-      const counts = new Map();
-      for (const j of interns) {
-        for (const tag of new Set(tagsForJob(j))) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-      }
-      return [...counts.entries()]
-        .map(([name, count]) => ({ name, count }))
-        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-    };
-    const share = (n) => `${Math.round((n / interns.length) * 100)}%`;
-
-    // The locations array carries region tags alongside cities (an ad in Bala
-    // Cynwyd also emits "Pennsylvania"). Keep cities only so nothing counts twice.
-    const NON_CITY = new Set([
-      "Pennsylvania",
-      "Illinois",
-      "Ireland",
-      "Australia",
-      "Virginia",
-      "Brazil",
-      "United Kingdom",
-      "United States",
-      "Netherlands",
-      "France",
-      "India",
-      "Remote",
-    ]);
-    const cityName = (loc) => (loc === "Bala Cynwyd (Philadelphia Area)" ? "Philadelphia area" : loc);
-    const cities = rankTags((j) => (j.locations ?? []).filter((l) => l && !NON_CITY.has(l)).map(cityName));
-
-    const areas = rankSkillAreas(interns);
-
-    const allByFirm = new Map();
-    for (const j of jobs) allByFirm.set(j.firmName, (allByFirm.get(j.firmName) ?? 0) + 1);
-    const firm2027 = new Map();
-    for (const j of interns) {
-      if (names2027(j)) firm2027.set(j.firmName, (firm2027.get(j.firmName) ?? 0) + 1);
-    }
-    const firmRanks = rankTags((j) => [j.firmName]);
-    const techRanks = rankTags((j) => [...(j.programmingLanguages ?? []), ...(j.technologies ?? [])]);
-
-    const salaryByFirm = new Map();
-    for (const j of interns) {
-      if (j.salary == null) continue;
-      salaryByFirm.set(j.firmName, Math.max(salaryByFirm.get(j.firmName) ?? 0, j.salary));
-    }
-    const pay = [...salaryByFirm.entries()]
-      .map(([firm, salary]) => ({ firm, salary }))
-      .sort((a, b) => b.salary - a.salary || a.firm.localeCompare(b.firm));
-
-    const attr = `<p class="oss-attr">Source: <strong>kadoa.com/quant/internships</strong> · live careers-page ads, updated daily</p>`;
-    const h2 = (t) => `<h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">${t}</h2>`;
-    const hint = (t) => `<p class="dk-hint" style="margin:0 0 12px">${t}</p>`;
-
-    const firmHead = `${plainTh("#", { num: true, width: "44px" })}${sortTh("Firm", 1, "text")}${sortTh("Internships", 2, "num", { num: true, active: true, dir: "desc", width: "120px" })}${sortTh("Names 2027", 3, "num", { num: true, width: "120px" })}${sortTh("Share of firm's ads", 4, "num", { num: true, width: "160px", cls: "dk-hide-sm" })}`;
-    const firmRows = firmRanks
-      .map((row, i) => {
-        const total = allByFirm.get(row.name) ?? row.count;
-        const shareOfFirm = Math.round((row.count / total) * 100);
-        return `<tr><td class="dk-num" style="color:var(--dk-muted)">${i + 1}</td><td data-sort="${esc(row.name)}"><strong>${firmLink(row.name)}</strong></td><td class="dk-num" data-sort="${row.count}">${row.count}</td><td class="dk-num" data-sort="${firm2027.get(row.name) ?? 0}">${firm2027.get(row.name) ?? 0}</td><td class="dk-num dk-hide-sm" data-sort="${shareOfFirm}">${shareOfFirm}%</td></tr>`;
-      })
-      .join("\n");
-
-    const countHead = (label) =>
-      `${plainTh("#", { num: true, width: "44px" })}${sortTh(label, 1, "text")}${sortTh("Ads", 2, "num", { num: true, active: true, dir: "desc", width: "100px" })}${sortTh("Share of interns", 3, "num", { num: true, width: "140px" })}`;
-    const countRows = (rows, top = 15) =>
-      rows
-        .slice(0, top)
-        .map(
-          (row, i) =>
-            `<tr><td class="dk-num" style="color:var(--dk-muted)">${i + 1}</td><td data-sort="${esc(row.name)}">${esc(row.name)}</td><td class="dk-num" data-sort="${row.count}">${row.count}</td><td class="dk-num" data-sort="${Math.round((row.count / interns.length) * 100)}">${share(row.count)}</td></tr>`,
-        )
-        .join("\n");
-
-    const payHead = `${plainTh("#", { num: true, width: "44px" })}${sortTh("Firm", 1, "text")}${sortTh("Annualized base", 2, "num", { num: true, active: true, dir: "desc", width: "160px" })}`;
-    const payRows = pay
-      .map(
-        (row, i) =>
-          `<tr><td class="dk-num" style="color:var(--dk-muted)">${i + 1}</td><td data-sort="${esc(row.firm)}"><strong>${firmLink(row.firm)}</strong></td><td class="dk-num" data-sort="${row.salary}">$${row.salary.toLocaleString("en-US")}</td></tr>`,
-      )
-      .join("\n");
-
-    // /internships is a live SPA view (InternshipsView). These tables ship
-    // after #root in the built shell, so crawlers and no-JS visitors get the
-    // full rankings while the interactive view owns the same URL.
-    internshipsSeoSection = `    <section class="dk-container seo-shell" style="padding-top:8px;padding-bottom:8px">
-      <h2 style="font:700 var(--dk-fs-l)/1.25 var(--dk-font);margin:40px 0 15px">Every firm hiring interns</h2>
-      ${hint(`${interns.length} live internship ads across ${internFirms.size} firms. "Names 2027" counts ads with 2027 in the title; share is internships as a percentage of all the firm's live ads.`)}
-      ${sortableTable(firmHead, firmRows)}
-      ${attr}
-      ${h2("What the internships are for")}
-      ${hint("Skill areas: a named skill or a named tool counts an ad into an area, once. General-purpose languages (Python, C++, Linux, Excel) belong to no area; their raw counts are in the technology table below.")}
-      ${sortableTable(countHead("Skill area"), countRows(areas, areas.length))}
-      ${h2("Technology mentioned most")}
-      ${hint("Programming languages and tools; each internship ad is counted once per item.")}
-      ${sortableTable(countHead("Language or tool"), countRows(techRanks, 25))}
-      ${h2("Where the internships are")}
-      ${hint("Cities named in internship ads; an ad listing several cities counts once per city.")}
-      ${sortableTable(countHead("City"), countRows(cities))}
-      ${h2("Highest disclosed intern pay")}
-      ${hint("Highest annualized base rate printed in an internship ad, USD. Annualized rate, not summer take-home pay.")}
-      ${sortableTable(payHead, payRows)}
-      <p class="dk-hint" style="margin-top:10px">${pay.length} of ${internFirms.size} firms print a figure; the rest are omitted, not zero.</p>
-      <script src="${PREFIX}/oss-chart.js" defer></script>
-    </section>`;
-    console.log(`internships SEO tables: ${interns.length} ads, ${internFirms.size} firms`);
-  }
-}
-
-// Live counts to replace the stale hardcoded numbers baked into the static shells.
-const firmsWithLang = [...firms.values()].filter((f) => f.langs.size > 0).length;
-const firmsWithLoc = [...firms.values()].filter((f) => f.locs.size > 0).length;
-const jobsStr = jobs.length.toLocaleString();
-// What the board itself shows: quant roles only, as src/jobData.js filters.
-const boardStr = jobs.filter((j) => BOARD_ROLES.has(j.roleCategory)).length.toLocaleString();
-
-// Head-term content: a real crawler-visible <h1> + intro + top-firm table for the
-// SPA entry points. Placed with the footer after #root so it remains crawlable
-// without becoming part of the React hydration tree.
-const headRows = ranked
-  .slice(0, 20)
-  .map(
-    (f, i) =>
-      `<tr><td class="dk-num">${i + 1}</td><td>${firmLink(f.name)}</td><td>${esc(FIRM_TYPE_LABEL[f.type] ?? "Other")}</td><td class="dk-num">${f.count}</td></tr>`,
-  )
-  .join("\n");
-// Per-shell h1 + intro so the three head-term URLs don't share identical
-// crawler-visible content (which would read as duplicate pages). The top-firm
-// table below is shared supporting content; the heading and lede differentiate.
-const HEAD_CONTENT = {
-  "index.html": {
-    h1: `Quant Jobs: ${firms.size} Firms Hiring Across ${jobsStr} Open Roles`,
-    intro: `${boardStr} open quant roles, updated daily, straight from the careers pages of ${firms.size} hedge funds, prop trading firms, market makers, and asset managers. The 20 firms with the most open postings are listed below; use the interactive board above to filter by role, language, location, and seniority.`,
-  },
-  "tech-stack.html": {
-    h1: `Quant Tech Heatmap: Languages &amp; Tools Across ${firmsWithLang} Firms`,
-    intro: `Which programming languages and hardware quant firms hire for, across ${firmsWithLang} buy-side firms and ${jobsStr} open roles. Explore the interactive heatmap above; the firms with the most open roles are listed below.`,
-  },
-  "stacks.html": {
-    h1: `Quant Tech Stack by Firm: Every Firm&#x27;s Stack, Layer by Layer`,
-    intro: `Every firm&#x27;s hiring stack as language, data, and infra layers, built from how often the firm&#x27;s own postings name each technology. Browse the interactive cards above; the firms with the most open roles are listed below.`,
-  },
-  "locations.html": {
-    h1: `Quant Jobs by Location: Where Hedge Funds &amp; Prop Shops Hire`,
-    intro: `Where quant hiring happens — job-posting counts by city across ${firmsWithLoc} firms and ${jobsStr} open roles. Explore the interactive location heatmap above; the firms with the most open roles are listed below.`,
-  },
-};
-const headSectionFor = (shell) => {
-  const c = HEAD_CONTENT[shell] ?? HEAD_CONTENT["index.html"];
-  return `    <section class="dk-container seo-shell" style="padding-top:28px;padding-bottom:8px">
-      <h1 style="font:700 var(--dk-fs-xl,2.25rem)/1.12 var(--dk-font,Inter,system-ui,sans-serif);margin:0 0 20px">${c.h1}</h1>
-      <p style="font:400 var(--dk-fs-m,1.1875rem)/1.45 var(--dk-font,Inter,system-ui,sans-serif);color:var(--dk-muted,#666);max-width:640px;margin:0 0 40px">${c.intro}</p>
-      ${kitTable(`<th class="dk-num">#</th><th>Firm</th><th>Type</th><th class="dk-num">Open roles</th>`, headRows)}
-      <p style="margin-top:16px"><a href="${PREFIX}/hiring">See all ${firms.size} firms ranked by open roles →</a> · <a href="${PREFIX}/salaries">Quant salaries</a></p>
-    </section>`;
-};
+// ── the app's own views ───────────────────────────────────────────────────────
 
 // The app pages render in full at build time, but the data behind them (every job, 3.9 MB of JSON) no longer rides
 // inside each page: it is written once to a content-versioned file that the browser fetches after first paint and
@@ -1690,56 +1659,67 @@ for (const shell of [
   "about.html",
 ]) {
   const p = path.join(DIST, shell);
-  if (!fs.existsSync(p)) continue;
   const pathname = PREFIX + (shell === "index.html" ? "" : "/" + shell.replace(/\.html$/, ""));
   const html = renderShell(fs.readFileSync(p, "utf8"), pathname);
   fs.writeFileSync(p, html);
 }
 
-for (const shell of ["index.html", "tech-stack.html", "locations.html", "stacks.html", "internships.html"]) {
-  const p = path.join(DIST, shell);
-  if (!fs.existsSync(p)) continue;
-  let html = fs.readFileSync(p, "utf8");
-  // Refresh stale hardcoded firm/posting counts against live data.
-  if (shell === "tech-stack.html") html = html.replace(/\b42\b/g, String(firmsWithLang)).replace(/3,900\+/g, jobsStr);
-  if (shell === "locations.html") html = html.replace(/\b38\b/g, String(firmsWithLoc)).replace(/2,700\+/g, jobsStr);
-  fs.writeFileSync(p, html);
+// Titles and descriptions with today's figures. The Article data makes each insight view eligible as one.
+const attr = (text) => esc(text).replace(/\$/g, "$$$$");
+function setHead(html, { title, description, article }) {
+  let out = html
+    .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)}</title>`)
+    .replace(/(<meta (?:property="og|name="twitter):title" content=")[^"]*"/g, `$1${attr(title.replace(" | Quant Jobs", ""))}"`)
+    .replace(/(<meta (?:name="|property="og:|name="twitter:)description" content=")[^"]*"/g, `$1${attr(description)}"`);
+  if (article) out = out.replace("</head>", () => `<script type="application/ld+json">${JSON.stringify(articleOf(article))}</script>\n  </head>`);
+  return out;
 }
-
-// ── homepage shell: head-term title with live firm count ─────────────────────
-// The static shell title said "Quant Hiring Trends ... 50+ ..." — it never
-// targeted the "quant jobs" head term and the firm count had gone stale.
-// Patch the built shell with the live count (function replacements: values may
-// contain `$`, see renderRoute in the congress prerender for the war story).
-{
-  const p = path.join(DIST, "index.html");
-  // The counts match what the board shows: quant roles only (src/jobData.js filters on QUANT_ROLES), rounded down to
-  // the hundred and the ten so the head never overclaims between refreshes.
-  const boardJobs = jobs.filter((j) => BOARD_ROLES.has(j.roleCategory));
-  const roles = `${(Math.floor(boardJobs.length / 100) * 100).toLocaleString()}+`;
-  const firmCount = `${Math.floor(new Set(boardJobs.map((j) => j.firmName)).size / 10) * 10}+`;
-  const homeTitle = `Quant Jobs: ${roles} Roles at Hedge Funds and Trading Firms`;
-  let html = fs.readFileSync(p, "utf8");
-  html = html
-    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(homeTitle)}</title>`)
-    .replace(/(<meta property="og:title" content=")[^"]*(")/, (_m, a, b) => `${a}${esc("Quant Jobs at Hedge Funds and Trading Firms")}${b}`)
-    .replace(
-      /(<meta property="og:description" content=")[^"]*(")/,
-      (_m, a, b) => `${a}${esc(`${roles} open roles at ${firmCount} hedge funds, prop shops and market makers, updated daily. Filter, search and download.`)}${b}`,
-    )
-    .replace(
-      /(<meta name="description" content=")[^"]*(")/,
-      (_m, a, b) =>
-        `${a}${esc(`Every open role at ${firmCount} hedge funds, prop trading firms, market makers and asset managers, straight from their careers pages. No recruiter reposts. Updated daily.`)}${b}`,
-    )
-    .replace(
-      /(<meta name="twitter:description" content=")[^"]*(")/,
-      (_m, a, b) => `${a}${esc(`${roles} open roles at ${firmCount} hedge funds and trading firms, straight from their careers pages. Updated daily.`)}${b}`,
-    )
-    // Homepage JSON-LD carries the same stale firm counts as the sub-page shells.
-    .replace(/\b42 buy-side/g, `${firmsWithLang} buy-side`)
-    .replace(/\b38 buy-side/g, `${firmsWithLoc} buy-side`);
-  fs.writeFileSync(p, html);
+const interns = quantJobs.filter((j) => j.seniorityLevel === "intern");
+const withLangs = [...firms.values()].filter((f) => f.langs.size > 0).length;
+// Rounded down, so the title never claims more than the board shows between two builds.
+const rolesRounded = `${(Math.floor(quantJobs.length / 100) * 100).toLocaleString()}+`;
+const SHELL_HEADS = {
+  "index.html": {
+    title: `Quant Jobs: ${rolesRounded} Roles at Hedge Funds and Trading Firms`,
+    description: fitDescription(`${boardStr} open quant and tech jobs at ${firms.size} hedge funds, prop trading firms and market makers, from their own careers sites.`, "Updated daily."),
+  },
+  "tech-stack.html": {
+    title: fitTitle("Programming Languages at Quant Firms: Heatmap"),
+    description: fitDescription(`Which languages and tools ${withLangs} quant firms name in their open roles: Python, C++, Rust, OCaml, kdb+/q, FPGA and more, firm by firm.`),
+    article: "tech-stack",
+  },
+  "stacks.html": {
+    title: fitTitle("Quant Firms' Tech Stacks, by Firm"),
+    description: fitDescription("The languages, data tools and infrastructure each quant firm names in its own job postings, firm by firm and layer by layer."),
+    article: "stacks",
+  },
+  "locations.html": {
+    title: fitTitle("Where Quant Firms Hire: Open Roles by City"),
+    description: fitDescription(`${boardStr} open quant and tech roles by city and firm: New York, London, Chicago, Singapore, Hong Kong and more.`),
+    article: "locations",
+  },
+  "internships.html": {
+    title: fitTitle(`Quant Internships 2027: ${interns.length} Open Roles (${monthYear})`),
+    description: fitDescription(`${interns.length} open quant internships at ${new Set(interns.map((j) => j.firmName)).size} firms, by firm, city, skill and pay.`, "Read daily from the firms' own careers sites."),
+    article: "internships",
+  },
+  "insights.html": {
+    title: fitTitle("Quant Hiring Insights"),
+    description: "Quant job postings by role, tech stack, city and firm, with internships, open source and AI tools.",
+  },
+  "posting-longevity.html": {
+    title: fitTitle(INSIGHTS.find((i) => i.path === "posting-longevity").title),
+    description: "Of 440 job ads first seen from July to September 2026 at 27 quant firms, 306 appeared in all eight follow-up weeks.",
+    article: "posting-longevity",
+  },
+  "about.html": {
+    title: fitTitle("About the Quant Jobs Data"),
+    description: fitDescription(`How we collect open jobs from the careers sites of ${covered.length} quant firms every day, and what the counts, pay and dates mean.`),
+  },
+};
+for (const [shell, head] of Object.entries(SHELL_HEADS)) {
+  const file = path.join(DIST, shell);
+  fs.writeFileSync(file, setHead(fs.readFileSync(file, "utf8"), head));
 }
 
 // ── /stacks/tech/<slug> — who-hires-for lens pages ───────────────────────────
@@ -1774,6 +1754,7 @@ let lensPages = 0;
 for (const [tech, carriers] of stackTechFirms) {
   if (LEGACY_TECH_PAGES.has(tech)) continue;
   if (carriers.length < 2 && !stackHeavy.has(tech)) continue;
+  const isThin = carriers.length < 3;
   const sorted = [...carriers].sort((a, b) => b.n / b.tagged - a.n / a.tagged);
   const rows = sorted
     .map(
@@ -1786,21 +1767,23 @@ for (const [tech, carriers] of stackTechFirms) {
     `/stacks/tech/${slug}`,
     page({
       pathname: `/stacks/tech/${slug}`,
-      title: `Quant Firms Using ${tech} (${monthYear}): ${carriers.length} Firm${carriers.length === 1 ? "" : "s"} | Quant Jobs`,
-      description: `${carriers.length} hedge fund${carriers.length === 1 ? "" : "s"}, prop shops, and market makers with ${tech} in their hiring stack, ranked by how much of their hiring names it. Live data from the firms' own job postings, updated daily.`,
+      noindex: isThin,
+      title: fitTitle(`Quant Firms Using ${tech} (${monthYear})`),
+      description: fitDescription(`${plural(carriers.length, "quant firm")} with ${tech} in their job postings, ranked by the share of postings that name it.`, "Updated daily."),
       jsonLd: datasetLd(
         `Quant firms using ${tech}`,
         `${carriers.length} quant firms with ${tech} in their tech stack, from live job postings.`,
         `${BASE}/stacks/tech/${slug}`,
       ),
-      h1: `Quant Firms Using ${tech}`,
-      intro: `${carriers.length} quant firm${carriers.length === 1 ? "" : "s"} carr${carriers.length === 1 ? "ies" : "y"} <strong>${esc(tech)}</strong> in their hiring stack — counted from each firm's own live job postings. Share = how much of the firm's tech-tagged hiring names it. <a href="${PREFIX}/stacks">Explore the interactive stack matrix →</a>`,
+      h1: `Quant firms using ${tech}`,
+      intro: `${plural(carriers.length, "quant firm")} ${carriers.length === 1 ? "names" : "name"} <strong>${esc(tech)}</strong> in open job postings. The share is out of the firm's postings that name any technology. <a href="${PREFIX}/stacks">Compare all tech stacks</a>`,
       bodyHtml: `${kitTable(
         `<th class="dk-num">#</th><th>Firm</th><th class="dk-num">Postings naming it</th><th class="dk-num">Share</th>`,
         rows,
       )}
 <a class="seo-cta" href="${PREFIX}/stacks">Browse every firm's full stack →</a>`,
     }),
+    { index: !isThin },
   );
   lensPages++;
 }
@@ -1814,17 +1797,16 @@ console.log(`stacks lens pages: ${lensPages}`);
 // work from any depth) with route-specific title + canonical; the app parses
 // the path on boot and lands on the right view.
 const stacksShell = fs.readFileSync(path.join(DIST, "stacks.html"), "utf8");
-const spaShell = (route, title) =>
-  renderShell(stacksShell, PREFIX + route)
-    .replace(/<title>[^<]*<\/title>/, `<title>${title} | Quant Jobs</title>`)
+const spaShell = (route, title, description) =>
+  setHead(renderShell(stacksShell, PREFIX + route).replace(/\s*<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"Article"[\s\S]*?<\/script>/, ""), { title: fitTitle(title), description })
     .replace(/<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${BASE}${route}"`)
     .replace(/<meta property="og:url" content="[^"]*"/, `<meta property="og:url" content="${BASE}${route}"`);
 const SPA_ROUTES = [
-  ["/stacks/languages", "The Language Stack at Quant Firms"],
-  ["/stacks/data-ai", "The Data & AI Stack at Quant Firms"],
-  ["/stacks/infra", "The Infrastructure Stack at Quant Firms"],
-  ["/stacks/firms", "Tech Stacks by Firm"],
-  ["/stacks/technologies", "Tech Stacks by Technology"],
+  ["/stacks/languages", "Languages at Quant Firms", "The programming languages each quant firm names in its own job postings."],
+  ["/stacks/data-ai", "Data and AI Tools at Quant Firms", "The databases, data tools and machine learning libraries each quant firm names in its own job postings."],
+  ["/stacks/infra", "Infrastructure at Quant Firms", "The cloud, container and hardware technologies each quant firm names in its own job postings."],
+  ["/stacks/firms", "Tech Stacks by Quant Firm", "Pick a quant firm to see the technologies its job postings name most."],
+  ["/stacks/technologies", "Quant Firms by Technology", "Pick a technology to see which quant firms name it in their job postings."],
 ];
 const slugStackFirm = (f) =>
   f
@@ -1832,9 +1814,10 @@ const slugStackFirm = (f) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 for (const f of stacksData.firms) {
-  SPA_ROUTES.push([`/stacks/firm/${slugStackFirm(f.firm)}`, `${f.firm} Tech Stack`]);
+  const top = f.techs.toSorted((a, b) => b.n - a.n).slice(0, 5).map(({ t }) => t).join(", ");
+  SPA_ROUTES.push([`/stacks/firm/${slugStackFirm(f.firm)}`, `${f.firm} Tech Stack`, fitDescription(`${f.firm} names ${top} most often, across ${f.tagged} job postings with a technology in them.`)]);
 }
-for (const [route, title] of SPA_ROUTES) write(route, spaShell(route, title));
+for (const [route, title, description] of SPA_ROUTES) write(route, spaShell(route, title, description));
 console.log(`stacks SPA shells: ${SPA_ROUTES.length}`);
 
 // ── search.json — the index behind Cmd+K / Ctrl+K (public/search.js) ──────────
@@ -1843,7 +1826,7 @@ console.log(`stacks SPA shells: ${SPA_ROUTES.length}`);
 // every job page, each with the figure that identifies it.
 {
   const openRoles = (pred) => {
-    const n = jobs.filter(pred).length;
+    const n = quantJobs.filter(pred).length;
     return `${n.toLocaleString()} open role${n === 1 ? "" : "s"}`;
   };
   const tagged = (j, name) => (j.programmingLanguages || []).includes(name) || (j.technologies || []).includes(name);
@@ -1855,24 +1838,23 @@ console.log(`stacks SPA shells: ${SPA_ROUTES.length}`);
       `/stacks/tech/${slugStackTech(t)}`,
       ["Technologies", t, `in ${carriers.length} firm${carriers.length === 1 ? "" : "s"}' stacks`],
     ]),
-    ...[...firms.values()].map((f) => [`/firm/${f.slug}`, ["Firms", f.name, `${f.count} open roles`]]),
+    ...covered.map(({ name, roles }) => [`/firm/${firmSlugify(name)}`, ["Firms", name, plural(roles, "open job")]]),
   ]);
   const entry = (group, label, href, hint = "") => ({ group, label, hint, href });
   const index = [
-    entry("Pages", "Quant jobs board", `${PREFIX}/`, `${boardStr} open roles`),
+    entry("Pages", "Quant jobs board", PREFIX, `${boardStr} open roles`),
     entry("Pages", "Firms", `${PREFIX}/?view=firms`, `${firms.size} firms`),
     entry("Pages", "Insights", `${PREFIX}/insights`),
     entry("Pages", "About the data", `${PREFIX}/about`),
     ...INSIGHTS.map((i) => entry("Pages", i.title, `${PREFIX}/${i.path}`, i.summary)),
   ];
-  const writtenSet = new Set(written);
   for (const p of written) {
     if (p.startsWith("/job/")) continue;
     if (named.has(p)) index.push(entry(named.get(p)[0], named.get(p)[1], PREFIX + p, named.get(p)[2]));
     else if (!p.startsWith("/stacks/") && headings.has(p)) index.push(entry("Pages", headings.get(p), PREFIX + p));
   }
   for (const j of jobs) {
-    if (!j.slug || !writtenSet.has(`/job/${j.slug}`)) continue;
+    if (!j.slug || !written.has(`/job/${j.slug}`)) continue;
     index.push(entry("Jobs", j.jobTitle, `${PREFIX}/job/${j.slug}`, [j.firmName, (j.locations || [])[0]].filter(Boolean).join(" · ")));
   }
   // One entry per page: the open-source page is both an insight card and a written page.
@@ -1884,43 +1866,28 @@ console.log(`stacks SPA shells: ${SPA_ROUTES.length}`);
 
 // ── sitemaps ──────────────────────────────────────────────────────────────────
 //
-// Segmented by page TYPE (not firm) so Search Console reports indexation per
-// segment — the question we'll actually ask is "are the job pages indexed?".
-//   sitemap.xml        index (same URL robots.txt already points at)
-//   sitemap-core.xml   static SPA shells (from public/, has image extensions)
-//   sitemap-pages.xml  aggregate SEO pages — live counts change daily, so a
-//                      daily lastmod is honest here
-//   sitemap-jobs.xml   job pages — lastmod = datePosted; a perpetual "today"
-//                      lastmod is the pattern Google documents as ignored
-const XMLH = `<?xml version="1.0" encoding="UTF-8"?>`;
-const urlTag = ({ loc, lastmod, changefreq, priority }) =>
-  `  <url><loc>${loc}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}${changefreq ? `<changefreq>${changefreq}</changefreq>` : ""}${priority ? `<priority>${priority}</priority>` : ""}</url>`;
-const urlset = (rows) =>
-  `${XMLH}\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows.join("\n")}\n</urlset>\n`;
-
-const aggregatePaths = written.filter((p) => !p.startsWith("/job/"));
-fs.writeFileSync(
-  path.join(DIST, "sitemap-pages.xml"),
-  urlset(
-    aggregatePaths.map((p) => urlTag({ loc: `${BASE}${p}`, lastmod: today, changefreq: "daily", priority: "0.8" })),
-  ),
-);
-fs.writeFileSync(
-  path.join(DIST, "sitemap-jobs.xml"),
-  urlset(jobSitemapEntries.map((e) => urlTag({ loc: `${BASE}${e.path}`, lastmod: e.lastmod, priority: "0.6" }))),
-);
-// Overwrites the vite-copied file only if someone reintroduces public/sitemap.xml;
-// robots.txt keeps pointing at /quant/sitemap.xml, which is now the index.
+// Split by page type, so Search Console reports indexing for each. Only pages meant for search are in them: `written`
+// leaves out thin pages, closed and moved jobs. lastmod is the day the page's data changed, never the build day.
+const urlset = (entries) =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries
+    .map(({ path: at, lastmod }) => `  <url><loc>${BASE}${at}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}</url>`)
+    .join("\n")}\n</urlset>\n`;
+const readOnOf = new Map(covered.map(({ name, sourceDate }) => [`/firm/${firmSlugify(name)}`, sourceDate]));
+const research = new Map(INSIGHTS.filter((i) => i.format === "research").map((i) => [`/${i.path}`, i.updated ?? i.published]));
+const segments = {
+  "sitemap-core.xml": Object.keys(SHELL_HEADS).map((shell) => {
+    const at = shell === "index.html" ? "" : `/${shell.replace(/\.html$/, "")}`;
+    return { path: at, lastmod: at === "/about" ? null : at === "/insights" ? insightPages.map((i) => i.published).sort().at(-1) : (research.get(at) ?? dataDate) };
+  }),
+  "sitemap-pages.xml": [...written].filter((at) => !at.startsWith("/job/")).map((at) => ({ path: at, lastmod: readOnOf.get(at) ?? dataDate })),
+  "sitemap-jobs.xml": jobSitemapEntries,
+};
+for (const [file, entries] of Object.entries(segments)) fs.writeFileSync(path.join(DIST, file), urlset(entries));
+const newestIn = (entries) => entries.map(({ lastmod }) => lastmod).filter(Boolean).sort().at(-1);
 fs.writeFileSync(
   path.join(DIST, "sitemap.xml"),
-  `${XMLH}\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[
-    "sitemap-core.xml",
-    "sitemap-pages.xml",
-    "sitemap-jobs.xml",
-  ]
-    .map((f) => `  <sitemap><loc>${BASE}/${f}</loc><lastmod>${today}</lastmod></sitemap>`)
+  `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${Object.entries(segments)
+    .map(([file, entries]) => `  <sitemap><loc>${BASE}/${file}</loc><lastmod>${newestIn(entries)}</lastmod></sitemap>`)
     .join("\n")}\n</sitemapindex>\n`,
 );
-
-console.log(`prerendered ${written.length} SEO pages (${jobPages} job pages + ${aggregatePaths.join(", ")})`);
-console.log(`sitemaps: index + core + pages (${aggregatePaths.length}) + jobs (${jobSitemapEntries.length})`);
+console.log(`sitemaps: ${Object.entries(segments).map(([file, entries]) => `${file} ${entries.length}`).join(", ")}`);

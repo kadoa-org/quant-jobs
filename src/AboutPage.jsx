@@ -8,7 +8,7 @@ const METHODS = [
     title: "Limits",
     body: [
       "We refresh the board daily. Some firms’ feeds update less often, so openings and closures can take several days to appear.",
-      "It covers only the firms listed, and some roles are never posted publicly.",
+      "It covers only the firms listed, and some roles are never posted publicly. The board shows quant and tech roles; each firm page lists every open role we read.",
       "Tags come from a language model and can be wrong. Check the original posting before relying on one.",
     ],
   },
@@ -17,8 +17,8 @@ const METHODS = [
     body: "A language model reads each posting and tags its role, seniority, education, languages, tools and asset classes. Remote, hybrid and on-site come from fixed text rules instead.",
   },
   {
-    title: "Salaries",
-    body: "Salary is the base pay a posting discloses. Ranges use the midpoint. Hourly pay is multiplied by 2,080 and monthly pay by 12. Values under 25,000 or over 1,000,000 are dropped, and currencies are not converted. Medians count only postings that disclose pay.",
+    title: "Pay",
+    body: "Pay is the base pay a posting states, in its own currency and per hour, week, month or year. Nothing is converted. Medians count only postings with yearly pay in US dollars and use the midpoint of a range.",
   },
   {
     title: "New in 30 days",
@@ -42,7 +42,7 @@ export default function AboutPage() {
           { title: "Monitor", text: "Kadoa collects listings from firms’ careers pages. Each job page shows the date of the source snapshot." },
           { title: "Extract", text: "It pulls the title, location, salary and full text of every posting." },
           { title: "Classify", text: "Each job is tagged with its role, seniority and tech stack." },
-          { title: "Publish", text: "We withhold empty, paused and failed feeds and snapshots older than 14 days. For supported Ashby, Greenhouse and Lever links, we check missing ads directly before removing them." },
+          { title: "Publish", text: "If a careers page cannot be read, its last good list stays up with its date for 14 days. Where a firm uses Greenhouse, Lever, Ashby or Workday, we check the list against its public job board." },
         ]}
         methods={METHODS}
         corrections={

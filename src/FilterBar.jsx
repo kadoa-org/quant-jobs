@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { EMPTY_FILTERS, FIRM_TYPE_LABELS, ROLE_LABELS, SENIORITY_LABELS, SENIORITY_ORDER, WORK_MODE_LABELS } from "./constants";
+import { yearlyUsd } from "./pay";
 import { matchesSkillArea, SKILL_AREA_NAMES } from "./skillAreas";
 
 export const PAY_OPTIONS = [
-  { value: "listed", label: "Shows a salary" },
+  { value: "listed", label: "Shows pay" },
   { value: "150000", label: "$150k or more" },
   { value: "200000", label: "$200k or more" },
   { value: "300000", label: "$300k or more" },
 ];
-export const meetsPay = (j, value) => Boolean(j.salary) && (value === "listed" || j.salary >= Number(value));
+export const meetsPay = (j, value) => (value === "listed" ? Boolean(j.pay) : (yearlyUsd(j.pay) ?? 0) >= Number(value));
 
 export function FilterDropdown({ options, selected, onChange, onClose, singleSelect }) {
   const ref = useRef(null);
@@ -292,7 +293,7 @@ export default function FilterBar({ filters, setFilters, jobs, facetJobs, select
           if (key === "pay")
             return dropdownButton(
               "pay",
-              filters.pay.length ? "Salary (1)" : "Salary",
+              filters.pay.length ? "Pay (1)" : "Pay",
               filters.pay.length > 0,
               <FilterDropdown
                 options={payOptions}

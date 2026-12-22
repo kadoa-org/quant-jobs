@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { ROLE_LABELS, SENIORITY_LABELS, WORK_MODE_LABELS } from "./constants";
 import { byAddedInterleaved } from "./jobOrder";
+import { payText, yearlyUsd } from "./pay";
 
 // Dates as "25 Nov 2026", on one line; the ISO date stays in the data and the CSV export. Absolute, not "2 days
 // ago": the page is prerendered once a day and hydrated later, and a relative date would change between the two.
@@ -10,21 +11,20 @@ const govDate = (iso) => {
   const [y, m, d] = iso.split("-").map(Number);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 };
-const salaryText = (s) => (s ? `$${(s / 1000).toFixed(0)}k` : "");
 
 const COLUMNS = [
   { key: "firmName", label: "Firm", cls: "w-32" },
   { key: "jobTitle", label: "Job", cls: "" },
   { key: "locations", label: "Location", cls: "w-36" },
   { key: "seniorityLevel", label: "Seniority", cls: "w-28" },
-  { key: "salary", label: "Salary", cls: "w-24" },
+  { key: "salary", label: "Pay", cls: "w-28" },
   { key: "dateAdded", label: "Added", cls: "w-32" },
 ];
 
 function JobLink({ j, className }) {
   // Titles link to our own /job/<slug>/ page (full description and Apply button); the posting itself is the fallback
   // for the few without a prerendered page.
-  if (j.slug) return <a className={className} href={`${import.meta.env.BASE_URL}job/${j.slug}/`}>{j.jobTitle || "View posting"}</a>;
+  if (j.slug) return <a className={className} href={`${import.meta.env.BASE_URL}job/${j.slug}`}>{j.jobTitle || "View posting"}</a>;
   if (j.url || j.applyUrl)
     return <a className={className} href={j.url || j.applyUrl} target="_blank" rel="noreferrer">{j.jobTitle || "View posting"}</a>;
   return <span>{j.jobTitle || "Untitled posting"}</span>;
@@ -40,7 +40,7 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
   const sorted = useMemo(() => {
     if (sortBy === "dateAdded" && sortOrder === "desc") return byAddedInterleaved(jobs);
     const value = (j) => {
-      if (sortBy === "salary") return j.salary || 0;
+      if (sortBy === "salary") return yearlyUsd(j.pay) ?? 0;
       if (sortBy === "locations") return j.locations[0] || "";
       if (sortBy === "seniorityLevel") return SENIORITY_LABELS[j.seniorityLevel] || "";
       return j[sortBy] || "";
@@ -78,7 +78,7 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
   };
 
   const meta = (j) =>
-    [j.locations.slice(0, 2).join(", "), WORK_MODE_LABELS[j.workMode], SENIORITY_LABELS[j.seniorityLevel], salaryText(j.salary)].filter(Boolean);
+    [j.locations.slice(0, 2).join(", "), WORK_MODE_LABELS[j.workMode], SENIORITY_LABELS[j.seniorityLevel], payText(j.pay)].filter(Boolean);
 
   return (
     <div className="jobs" ref={topRef}>
@@ -138,7 +138,7 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
                     {WORK_MODE_LABELS[j.workMode] && <span className="jobs-table__sub">{WORK_MODE_LABELS[j.workMode]}</span>}
                   </td>
                   <td className="jobs-table__muted">{SENIORITY_LABELS[j.seniorityLevel] || ""}</td>
-                  <td className="jobs-table__num">{salaryText(j.salary) || <span className="jobs-table__none">Not listed</span>}</td>
+                  <td className="jobs-table__num">{payText(j.pay) || <span className="jobs-table__none">Not listed</span>}</td>
                   <td className="jobs-table__muted jobs-table__nowrap">{govDate(j.dateAdded) || <span className="jobs-table__none">Unknown</span>}</td>
                 </tr>
               ))}

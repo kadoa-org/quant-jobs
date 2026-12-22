@@ -101,7 +101,7 @@ export default function FirmsTable({ jobs, filters }) {
                 <td><a href={`/quant/firm/${r.slug}`}>{r.name}</a></td>
                 <td className="hidden sm:table-cell">{r.type}</td>
                 <td className="dk-num">{r.count}</td>
-                <td className="dk-num hidden md:table-cell">{r.fresh ?? <span title="This firm's postings carry no date">–</span>}</td>
+                <td className="dk-num hidden md:table-cell">{r.fresh ?? <span className="dk-hint">Not dated</span>}</td>
                 <td className="dk-num hidden md:table-cell">{r.interns || ""}</td>
                 <td className="dk-num hidden lg:table-cell">{r.pay ? `$${Math.round(r.pay / 1000)}k` : ""}</td>
                 <td className="hidden lg:table-cell">{r.cities}</td>

@@ -184,7 +184,7 @@ export default function Dashboard({ jobs, firms, filters }) {
         context={`Open postings on quant firms' own career pages${latestPosted ? `, up to ${fmtDay(latestPosted)}` : ""}.`}
         items={[
           { label: "Open jobs", value: jobs.length.toLocaleString("en-US"), note: `at ${firms.length} firms` },
-          { label: "Median salary", value: medianSalary ? `$${(medianSalary / 1000).toFixed(0)}k` : "n/a", note: `from ${salaries.length} disclosed` },
+          { label: "Median salary", value: medianSalary ? `$${(medianSalary / 1000).toFixed(0)}k` : "n/a", note: `${salaries.length} jobs with yearly USD pay` },
           { label: "Top language", value: languageData[0]?.name || "n/a", note: `${languageData[0]?.value || 0} jobs` },
           { label: "Top location", value: locationData[0]?.name || "n/a", note: `${locationData[0]?.value || 0} jobs` },
         ]}
