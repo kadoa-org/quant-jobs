@@ -159,7 +159,7 @@ const seoNav = `<nav class="dk-nav" aria-label="Primary">
       <li><a href="${PREFIX}/">Jobs</a></li>
       <li><a href="${PREFIX}/?view=firms">Firms</a></li>
       <li><a href="${PREFIX}/insights">Insights</a></li>
-      <li><a href="${PREFIX}/about">About</a></li>
+      <li><a href="${PREFIX}/about">About the data</a></li>
     </ul>
   </div>
 </nav>`;
@@ -1337,7 +1337,7 @@ const insightsNav = () => `<nav class="dk-nav" aria-label="Primary">
       <li><a href="${PREFIX}/">Jobs</a></li>
       <li><a href="${PREFIX}/?view=firms">Firms</a></li>
       <li><a href="${PREFIX}/insights" aria-current="true">Insights</a></li>
-      <li><a href="${PREFIX}/about">About</a></li>
+      <li><a href="${PREFIX}/about">About the data</a></li>
     </ul>
   </div>
 </nav>`;

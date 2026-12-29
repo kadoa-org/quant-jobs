@@ -161,7 +161,7 @@ function TopNav({ view, setView, onFirms }) {
           <li>{tab("table", "Jobs")}</li>
           <li>{tab("firms", "Firms")}</li>
           <li>{tab("insights", "Insights")}</li>
-          <li>{tab("about", "About")}</li>
+          <li>{tab("about", "About the data")}</li>
         </ul>
       </div>
     </nav>
