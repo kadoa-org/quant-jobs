@@ -21,12 +21,15 @@ const publishedJobs = new Set(seed(home).data.jobs.map(job => job.slug));
 const homeTable = home.slice(home.indexOf('<table'), home.indexOf('</table>'));
 const linkedJobs = [...homeTable.matchAll(/href="\/quant\/job\/([^"/]+)"/g)].map(match => match[1]);
 // The table opens newest first by the day each posting was added, firms taking turns within a day. A fresh posting can lack a job page (no description scraped yet), so the first page
-// links every one of its 50 rows that has a page, in the table's order: the check follows the data, not a fixed 50.
-const firstPage = byAddedInterleaved(seed(home).data.jobs).slice(0, 50);
-assert.equal(firstPage.length, 50, "first page has 50 rows");
+// links every one of its 25 rows that has a page, in the table's order: the check follows the data, not a fixed 25.
+const firstPage = byAddedInterleaved(seed(home).data.jobs).slice(0, 25);
+assert.equal(firstPage.length, 25, "first page has 25 rows");
 assert.deepEqual(linkedJobs, firstPage.filter((job) => job.slug).map((job) => job.slug), "first page links every row that has a job page, newest first");
 assert(linkedJobs.every(slug => publishedJobs.has(slug)), "every visible job belongs to the published dataset");
 assert(!home.includes('seo-shell'));
+for (const path of ['quant-researcher-jobs', 'location/new-york', 'locations', 'hiring', 'salaries', 'insights'])
+  assert(home.includes(`href="/quant/${path}"`), `the board links ${path}`);
+assert.match(read('locations.html'), /href="\/quant\/location\/dubai"/, "the cities page links every city page");
 assert(!home.includes('Loading quant job data'));
 assert(seed(home).data.jobs.length > 0);
 // Generated pages are linked in context, not from a footer link block: a firm page links its roles and cities, and a
@@ -40,46 +43,12 @@ const jobPage = read(`job/${aJob}/index.html`);
 assert.match(jobPage, /href="\/quant\/firm\/[a-z0-9-]+"/, "job page links its firm page");
 assert.match(jobPage, /"@type":"BreadcrumbList"/, "job page carries breadcrumb data");
 assert(!home.includes('Explore the data:'), "no injected footer link block");
-for (const file of ['tech-stack.html', 'locations.html', 'internships.html', 'stacks.html', 'posting-longevity.html']) {
+for (const file of ['tech-stack.html', 'locations.html', 'internships.html', 'stacks.html']) {
   const html = read(file);
   assert.match(html, /<h1/);
   assert(!html.includes('seo-shell'), file);
   assert.equal(seed(html).pathname, '/quant/' + file.replace('.html', ''));
 }
-// The historical cohort stays fixed as the live jobs refresh. Check that the CSV linked
-// in the rendered page is the audited series, including the firms grouped in the chart.
-const longevity = read('posting-longevity.html').replaceAll('<!-- -->', '');
-for (const [, slug] of longevity.matchAll(/href="\/quant\/firm\/([^"]+)"/g)) {
-  assert(fs.existsSync(new URL(`firm/${slug}/index.html`, root)), `Missing firm page for ${slug}`);
-}
-assert.match(read('insights.html'), /href="\/quant\/posting-longevity"/);
-const [csv, broad] = [...longevity.matchAll(/href="\/quant\/([^"]+\.csv)"/g)].map(match => match[1]);
-const broadCounts = new Map(read(broad).trim().split(/\r?\n/).slice(1).map(line => {
-  const [firm, ...values] = line.split(',');
-  return [firm, values.map(Number)];
-}));
-const counts = read(csv).trim().split(/\r?\n/).slice(1).map(line => {
-  const [firm, ...values] = line.split(',');
-  const row = values.map(Number);
-  assert(row.every((value, i) => value <= broadCounts.get(firm)[i]), 'filtered counts must be a subset of the broader cohort');
-  return row;
-});
-assert.equal(counts.length, 27);
-for (const row of counts) {
-  assert.equal(row.length, 9);
-  assert(row.every((n, i) => Number.isInteger(n) && n >= 0 && (!i || n <= row[i - 1])));
-}
-const totals = counts[0].map((_, i) => counts.reduce((n, row) => n + row[i], 0));
-assert.deepEqual(totals, [440, 424, 399, 383, 376, 359, 345, 330, 306]);
-assert.match(longevity, /306 \(70%\) appeared in all eight/);
-const banner = read('insights.html').replaceAll('<!-- -->', '');
-if (banner.includes('of tracked ads appeared')) assert(banner.includes('70% of tracked ads appeared in all 8 weeks'));
-const overall = longevity.split('<tbody>')[1].split('</tr>')[0];
-const heatmap = longevity.split('<tbody>')[1].split('</tbody>')[0];
-assert(!heatmap.includes('/firm/voleon'), 'four Voleon ads belong in the pooled row');
-assert.equal(heatmap.match(/<tr>/g).length, 18, 'overall, sixteen firms and the pooled row');
-assert.deepEqual(overall.match(/\d+%/g), totals.slice(1).map(n => Math.round(100 * n / totals[0]) + '%'));
-
 const aiPage = read('ai-tools/index.html');
 assert.match(aiPage, /<h1[^>]*>AI tools in quant job postings<\/h1>/);
 assert.match(aiPage, /[\d.]+% at prop trading firms, [\d.]+% at asset managers/, "the lede carries the live firm-type shares");

@@ -28,6 +28,11 @@
       "source": "/quant/heatmap",
       "destination": "/quant/tech-stack",
       "permanent": true
+    },
+    {
+      "source": "/quant/posting-longevity",
+      "destination": "/quant/insights",
+      "permanent": true
     }
   ],
   "headers": [

@@ -1,25 +1,35 @@
 import React, { useMemo, useRef, useState } from "react";
-import { ROLE_LABELS, SENIORITY_LABELS, WORK_MODE_LABELS } from "./constants";
+import { SENIORITY_LABELS, WORK_MODE_LABELS } from "./constants";
 import { byAddedInterleaved } from "./jobOrder";
 import { payText, yearlyUsd } from "./pay";
 
-// Dates as "25 Nov 2026", on one line; the ISO date stays in the data and the CSV export. Absolute, not "2 days
-// ago": the page is prerendered once a day and hydrated later, and a relative date would change between the two.
+// Dates as "25 Nov", or "Nov 2025" in a year before the newest posting's; the ISO date stays in the data and the CSV
+// export. Absolute, not "2 days ago": the page is prerendered once a day and hydrated later, and a relative date would
+// change between the two.
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const govDate = (iso) => {
+const shortDate = (iso, year) => {
   if (!iso) return "";
   const [y, m, d] = iso.split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]} ${y}`;
+  return y === year ? `${d} ${MONTHS[m - 1]}` : `${MONTHS[m - 1]} ${y}`;
 };
 
+// One line per job. Role, languages and work mode are filters and on the job's own page. Figures sit right-aligned.
 const COLUMNS = [
-  { key: "firmName", label: "Firm", cls: "w-32" },
   { key: "jobTitle", label: "Job", cls: "" },
-  { key: "locations", label: "Location", cls: "w-36" },
-  { key: "seniorityLevel", label: "Seniority", cls: "w-28" },
-  { key: "salary", label: "Pay", cls: "w-28" },
-  { key: "dateAdded", label: "Added", cls: "w-32" },
+  { key: "firmName", label: "Firm", cls: "w-[148px]" },
+  { key: "locations", label: "Location", cls: "w-[152px]" },
+  { key: "seniorityLevel", label: "Seniority", cls: "w-[104px]" },
+  { key: "salary", label: "Pay", cls: "w-[140px] jobs-table__num" },
+  { key: "dateAdded", label: "Added", cls: "w-[76px] jobs-table__num" },
 ];
+
+// A dash keeps the rows that do have a value easy to spot; screen readers get the words.
+const NoValue = ({ label }) => (
+  <span className="jobs-table__none">
+    <span aria-hidden="true">–</span>
+    <span className="cmdk-sr">{label}</span>
+  </span>
+);
 
 function JobLink({ j, className }) {
   // Titles link to our own /job/<slug>/ page (full description and Apply button); the posting itself is the fallback
@@ -35,7 +45,7 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
   const [sortOrder, setSortOrder] = useState("desc");
   const [page, setPage] = useState(1);
   const topRef = useRef(null);
-  const pageSize = 50;
+  const pageSize = 25;
 
   const sorted = useMemo(() => {
     if (sortBy === "dateAdded" && sortOrder === "desc") return byAddedInterleaved(jobs);
@@ -77,8 +87,9 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
     topRef.current?.scrollIntoView({ block: "start" });
   };
 
-  const meta = (j) =>
-    [j.locations.slice(0, 2).join(", "), WORK_MODE_LABELS[j.workMode], SENIORITY_LABELS[j.seniorityLevel], payText(j.pay)].filter(Boolean);
+  const year = Number(jobs.reduce((max, j) => (j.dateAdded > max ? j.dateAdded : max), "").slice(0, 4));
+  const added = (j) => shortDate(j.dateAdded, year);
+  const place = (j) => j.locations.slice(0, 2).join(", ");
 
   return (
     <div className="jobs" ref={topRef}>
@@ -90,14 +101,15 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
 
       {sorted.length > 0 && (
         <>
-          {/* Phone: one card per job, every field visible, no sideways scrolling. */}
+          {/* Phone: one card per job, no sideways scrolling. */}
           <ol className="job-cards">
             {paged.map((j) => (
               <li key={j.id} className="job-card">
                 <JobLink j={j} className="job-link job-card__title" />
-                <span className="job-card__firm">{j.firmName}</span>
-                <span className="job-card__meta">{meta(j).join(" · ")}</span>
-                {j.dateAdded && <span className="job-card__date">Added {govDate(j.dateAdded)}</span>}
+                <span className="job-card__firm">{[j.firmName, place(j)].filter(Boolean).join(" · ")}</span>
+                <span className="job-card__meta">
+                  {[SENIORITY_LABELS[j.seniorityLevel], payText(j.pay), added(j)].filter(Boolean).join(" · ")}
+                </span>
               </li>
             ))}
           </ol>
@@ -121,25 +133,12 @@ export default function DataTable({ jobs, onClearAll, hasQuery, onClearQuery }) 
             <tbody>
               {paged.map((j) => (
                 <tr key={j.id}>
+                  <td><JobLink j={j} className="job-link" /></td>
                   <td>{j.firmName}</td>
-                  <td>
-                    <JobLink j={j} className="job-link" />
-                    <span className="jobs-table__role">{ROLE_LABELS[j.roleCategory] || j.roleCategory}</span>
-                    {j.programmingLanguages.length > 0 && (
-                      <span className="jobs-table__tags">
-                        {j.programmingLanguages.slice(0, 3).map((l) => (
-                          <span key={l} className="jobs-table__tag">{l}</span>
-                        ))}
-                      </span>
-                    )}
-                  </td>
-                  <td className="jobs-table__muted">
-                    {j.locations.slice(0, 2).join(", ")}
-                    {WORK_MODE_LABELS[j.workMode] && <span className="jobs-table__sub">{WORK_MODE_LABELS[j.workMode]}</span>}
-                  </td>
-                  <td className="jobs-table__muted">{SENIORITY_LABELS[j.seniorityLevel] || ""}</td>
-                  <td className="jobs-table__num">{payText(j.pay) || <span className="jobs-table__none">Not listed</span>}</td>
-                  <td className="jobs-table__muted jobs-table__nowrap">{govDate(j.dateAdded) || <span className="jobs-table__none">Unknown</span>}</td>
+                  <td>{place(j)}</td>
+                  <td>{SENIORITY_LABELS[j.seniorityLevel] || ""}</td>
+                  <td className="jobs-table__num">{payText(j.pay) || <NoValue label="Not listed" />}</td>
+                  <td className="jobs-table__num">{added(j) || <NoValue label="Unknown" />}</td>
                 </tr>
               ))}
             </tbody>

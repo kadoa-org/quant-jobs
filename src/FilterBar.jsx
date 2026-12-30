@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EMPTY_FILTERS, FIRM_TYPE_LABELS, ROLE_LABELS, SENIORITY_LABELS, SENIORITY_ORDER, WORK_MODE_LABELS } from "./constants";
 import { yearlyUsd } from "./pay";
 import { matchesSkillArea, SKILL_AREA_NAMES } from "./skillAreas";
@@ -31,7 +31,10 @@ export function FilterDropdown({ options, selected, onChange, onClose, singleSel
     };
   }, [onClose]);
 
-  useEffect(() => {
+  // A menu opens at its button's left edge; near the right edge of the screen it moves left to stay on it.
+  useLayoutEffect(() => {
+    const over = ref.current.getBoundingClientRect().right - (document.documentElement.clientWidth - 15);
+    if (over > 0) ref.current.style.marginLeft = `${-over}px`;
     inputRef.current?.focus();
   }, []);
 
@@ -40,20 +43,19 @@ export function FilterDropdown({ options, selected, onChange, onClose, singleSel
   return (
     <div
       ref={ref}
-      className="absolute top-full left-0 mt-1 z-[200] bg-white border border-[#e0e0e0]  shadow-lg min-w-[220px] sm:min-w-[280px] max-h-[60vh] sm:max-h-[400px] flex flex-col overflow-hidden"
+      className="filter-menu"
     >
       {options.length > 6 && (
-        <div className="px-3 py-2 border-b border-[#f0f0f0]">
+        <label className="filter-find">
+          Find
           <input
             ref={inputRef}
             type="text"
-            aria-label="Filter the options"
-            placeholder="Filter..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full text-[16px] text-[#191919] placeholder:text-[#b0b0b0] outline-none bg-transparent"
+            className="filter-find__input"
           />
-        </div>
+        </label>
       )}
       <div className="overflow-y-auto py-1">
         {filtered.map(({ value, label, count }) => {
@@ -70,23 +72,23 @@ export function FilterDropdown({ options, selected, onChange, onClose, singleSel
                   onChange(isSelected ? selected.filter((v) => v !== value) : [...selected, value]);
                 }
               }}
-              className="w-full flex items-center justify-between px-3 min-h-[44px] text-[16px] transition-colors hover:bg-[#f3f2f1]"
+              className="filter-menu__option"
             >
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 {/* Checkboxes where several options can be chosen, radios where only one can, left of the label. */}
                 <span className={`opt-mark${singleSelect ? " opt-mark--radio" : ""}${isSelected ? " opt-mark--on" : ""}`} aria-hidden="true" />
                 <span
-                  className={`truncate ${isSelected ? "text-[#191919] font-medium" : "text-[#191919]"}`}
+                  className="truncate"
                   title={label}
                 >
                   {label}
                 </span>
               </div>
-              <span className="text-[16px] text-[#6f777b] ml-4 flex-shrink-0">{count}</span>
+              <span className="text-[16px] text-[#505a5f] ml-4 flex-shrink-0 tabular-nums">{count.toLocaleString("en-US")}</span>
             </button>
           );
         })}
-        {filtered.length === 0 && <div className="px-3 py-2 text-[16px] text-[#6f777b]">No results</div>}
+        {filtered.length === 0 && <div className="px-3 py-2 text-[16px] text-[#505a5f]">No results</div>}
       </div>
     </div>
   );
@@ -94,14 +96,17 @@ export function FilterDropdown({ options, selected, onChange, onClose, singleSel
 
 // `keys` picks the filters a page offers, in order. The jobs list offers all of them; the firms table only those that
 // describe a firm's hiring (a firm filter, skill area and asset class describe single postings, not firms).
-// The jobs list leads with what people filter by most on job boards: role, seniority, work mode and pay.
-export const JOB_FILTER_KEYS = ["roleCategories", "seniorityLevels", "workModes", "pay", "locations", "firm", "firmTypes", "technologies", "skillAreas", "assetClasses"];
+// The jobs list leads with what people filter by most on job boards; MORE_KEYS sit behind "More filters" there, with
+// location among them because the Where field above already covers it.
+export const JOB_FILTER_KEYS = ["roleCategories", "seniorityLevels", "pay", "workModes", "firm", "technologies", "locations", "firmTypes", "skillAreas", "assetClasses"];
+const MORE_KEYS = ["locations", "firmTypes", "skillAreas", "assetClasses"];
 export const FIRM_FILTER_KEYS = ["firmTypes", "roleCategories", "seniorityLevels", "locations", "technologies"];
 
 export default function FilterBar({ filters, setFilters, jobs, facetJobs, selectedFirm, onClearFirm, onSelectFirm, allJobs, keys = JOB_FILTER_KEYS, collapsible = false }) {
   const [openFilter, setOpenFilter] = useState(null);
   // On a phone the jobs page folds its filters behind one button, so the first screen shows jobs, not ten buttons.
   const [shown, setShown] = useState(false);
+  const [more, setMore] = useState(false);
 
   const toggle = (key) => setOpenFilter(openFilter === key ? null : key);
   const updateFilter = (key) => (values) => setFilters((prev) => ({ ...prev, [key]: values }));
@@ -243,7 +248,7 @@ export default function FilterBar({ filters, setFilters, jobs, facetJobs, select
   };
 
   const dropdownButton = (key, label, active, content) => (
-    <div key={key} className="relative">
+    <div key={key} className={`relative${collapsible && MORE_KEYS.includes(key) ? " filter-extra" : ""}`}>
       <button
         type="button"
         id={`filter-${key}`}
@@ -264,15 +269,14 @@ export default function FilterBar({ filters, setFilters, jobs, facetJobs, select
   };
 
   return (
-    <div className={`filter-wrap${collapsible ? " filter-wrap--collapsible" : ""}${shown ? " filter-wrap--shown" : ""}`}>
+    <div className={`filter-wrap${collapsible ? " filter-wrap--collapsible" : ""}${shown ? " filter-wrap--shown" : ""}${more ? " filter-wrap--more" : ""}`}>
       {collapsible && (
         <button type="button" className="filter-toggle" aria-expanded={shown} aria-controls="job-filters" onClick={() => setShown(!shown)}>
           {shown ? "Hide filters" : "Filters"}
           {activeCount > 0 ? ` (${activeCount})` : ""}
         </button>
       )}
-      <div className="filter-bar" id="job-filters">
-        <span className="filter-bar__label">Filter by</span>
+      <div className="filter-bar" id="job-filters" role="group" aria-label="Filters">
         {keys.map((key) => {
           if (key === "firm")
             return dropdownButton(
@@ -316,11 +320,15 @@ export default function FilterBar({ filters, setFilters, jobs, facetJobs, select
             <FilterDropdown options={config.options} selected={filters[key]} onChange={updateFilter(key)} onClose={closeAndFocus(key)} />,
           );
         })}
+        {collapsible && (
+          <button type="button" className="filter-more" aria-expanded={more} aria-controls="job-filters" onClick={() => setMore(!more)}>
+            {more ? "Fewer filters" : "More filters"}
+          </button>
+        )}
       </div>
 
       {selectedTags.length > 0 && (
         <div className="filter-tags">
-          <span className="filter-bar__label">Selected</span>
           {selectedTags.map((t) => (
             <button key={`${t.key}:${t.value}`} type="button" className="filter-tag" onClick={() => removeTag(t)}>
               <span className="cmdk-sr">Remove filter: </span>

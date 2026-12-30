@@ -16,3 +16,12 @@ export function byAddedInterleaved(jobs) {
   }
   return out;
 }
+
+// How many postings were first seen in the seven days up to the newest one. Counted from the data, not from today, so
+// the prerendered page and the browser agree.
+export function addedInWeek(jobs) {
+  const newest = jobs.reduce((max, j) => (j.dateAdded && j.dateAdded > max ? j.dateAdded : max), "");
+  if (!newest) return 0;
+  const from = new Date(Date.parse(newest) - 6 * 864e5).toISOString().slice(0, 10);
+  return jobs.filter((j) => j.dateAdded >= from).length;
+}

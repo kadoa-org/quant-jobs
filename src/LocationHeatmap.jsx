@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { SOURCE } from "./cardSource";
 import { ChartCard } from "./kit";
+import { LOCATIONS } from "./seoPages";
 import {
   aggregateLocations,
   buildHybridLeaderboardSvg,
@@ -37,8 +38,7 @@ export default function LocationHeatmap({ jobs }) {
         Where quants hire
       </h1>
       <p className="page-lede">
-        {totalJobs.toLocaleString()} quant-relevant postings across {numCities} cities at buy-side firms (≥10
-        listings, hedge funds, prop trading, market makers).
+        {totalJobs.toLocaleString()} open quant and tech roles in {numCities} cities with at least 10 each.
       </p>
 
       <div className="dk-card-grid">
@@ -74,6 +74,15 @@ export default function LocationHeatmap({ jobs }) {
           </ChartCard>
         )}
       </div>
+
+      <section className="topic-section">
+        <h2>Open roles by city</h2>
+        <ul className="city-links">
+          {LOCATIONS.map((l) => (
+            <li key={l.slug}><a href={`${import.meta.env.BASE_URL}location/${l.slug}`}>{l.name}</a></li>
+          ))}
+        </ul>
+      </section>
 
       <div className="page-credit">
         <strong>kadoa.com/quant</strong>

@@ -10,8 +10,8 @@ const block = (width, height, marginBottom = 0) => ({
 
 export default function PrerenderShell() {
   return (
-    <div aria-busy="true" aria-label="Loading quant job data" style={{ minHeight: "100vh", background: "#f7f7f5" }}>
-      <div style={{ height: 58, background: "#0b0c0c" }} />
+    <div aria-busy="true" aria-label="Loading quant job data" style={{ minHeight: "100vh", background: "#fff" }}>
+      <div style={{ height: 58, background: "#1d70b8" }} />
       <div style={{ height: 44, background: "#fff", borderBottom: "1px solid #b1b4b6" }} />
       <div className="dk-container" style={{ paddingTop: 64, paddingBottom: 80 }}>
         <p role="status">Loading quant job data…</p>

@@ -40,6 +40,7 @@ const CITY_ALIAS = {
   Gurgram: "Gurgaon",
   "Bala Cynwyd": "Philadelphia",
   "Bala Cynwyd (Philadelphia Area)": "Philadelphia",
+  "Bala Cynwyd (Greater Philadelphia)": "Philadelphia",
   Pennsylvania: "Philadelphia",
   Radnor: "Philadelphia",
   Wayne: "Philadelphia",
@@ -382,7 +383,7 @@ export function buildHybridLeaderboardSvgMobile(hybridLeaders) {
   const rowH = 30;
   const barH = 11;
 
-  const firmW = 88;
+  const firmW = 106;
   const labelX = left + firmW;
   const barX = labelX + 8;
   const numW = 24;

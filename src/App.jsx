@@ -5,10 +5,9 @@ import Dashboard from "./Dashboard";
 import DataTable from "./DataTable";
 import FilterBar, { FIRM_FILTER_KEYS, JOB_FILTER_KEYS, meetsPay } from "./FilterBar";
 import FirmsTable from "./FirmsTable";
+import HomeSections from "./HomeSections";
 import InsightsPage from "./InsightsPage";
-import PostingLongevity, { LongevityBanner } from "./PostingLongevity";
-import { INSIGHT_VIEWS, LONGEVITY } from "./insights";
-import { LOCATIONS, ROLES } from "./seoPages";
+import { INSIGHT_VIEWS } from "./insights";
 import InternshipsView from "./InternshipsView";
 import { Button, GitHubButton, LiveBadge, NavBar, SiteFooter, SiteHeader } from "./kit";
 import LocationHeatmap from "./LocationHeatmap";
@@ -19,6 +18,7 @@ import { matchesAnySkillArea } from "./skillAreas";
 import TechStackHeatmap from "./TechStackHeatmap";
 import { useDatabase } from "./useDatabase";
 
+import { addedInWeek } from "./jobOrder";
 import { readJobData } from "./jobData";
 
 // Filter model lives in constants.js so every "clear all" covers every facet.
@@ -35,7 +35,6 @@ const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "");
 function viewFromPath(pathname) {
   const p = pathname.replace(/\/$/, "");
   if (p === `${BASE_PATH}/tech-stack` || p === `${BASE_PATH}/heatmap`) return "techstack";
-  if (p === `${BASE_PATH}/${LONGEVITY.path}`) return LONGEVITY.view;
   if (p === `${BASE_PATH}/locations`) return "locations";
   if (p === `${BASE_PATH}/internships`) return "internships";
   if (p === `${BASE_PATH}/insights`) return "insights";
@@ -51,7 +50,6 @@ function viewFromPath(pathname) {
 
 function pathForView(view) {
   if (view === "techstack") return `${BASE_PATH}/tech-stack`;
-  if (view === LONGEVITY.view) return `${BASE_PATH}/${LONGEVITY.path}`;
   if (view === "locations") return `${BASE_PATH}/locations`;
   if (view === "internships") return `${BASE_PATH}/internships`;
   if (view === "insights") return `${BASE_PATH}/insights`;
@@ -96,7 +94,7 @@ function syncUrl(view, filters, selectedFirm, search, where, from, push) {
   // Path-routed views carry their own view; do not duplicate as ?view=.
   // "table" is the bare-URL default, so it is omitted too — and "firms" must
   // now be written explicitly or its URL would render the table instead.
-  if (!["table", "techstack", LONGEVITY.view, "locations", "internships", "insights", "about", "stacks"].includes(view)) params.set("view", view);
+  if (!["table", "techstack", "locations", "internships", "insights", "about", "stacks"].includes(view)) params.set("view", view);
   if (selectedFirm) params.set("firm", selectedFirm);
   for (const [key, values] of Object.entries(filters)) {
     if (values.length > 0) params.set(key, values.join(","));
@@ -112,26 +110,6 @@ function syncUrl(view, filters, selectedFirm, search, where, from, push) {
   } else {
     window.history.replaceState(null, "", url);
   }
-}
-
-// The role and city pages, in the page's own words: they answer the searches the board itself is too broad for.
-function JobLinks() {
-  const list = (title, items) => (
-    <section>
-      <h2 className="job-links__title">{title}</h2>
-      <ul className="job-links__list">
-        {items.map(([href, label]) => (
-          <li key={href}><a href={`${import.meta.env.BASE_URL}${href}`}>{label}</a></li>
-        ))}
-      </ul>
-    </section>
-  );
-  return (
-    <div className="job-links">
-      {list("Quant jobs by role", [...ROLES.map((r) => [r.slug, r.name]), ["internships", "Internships"], ["salaries", "Salaries"]])}
-      {list("Quant jobs by city", LOCATIONS.slice(0, 14).map((l) => [`location/${l.slug}`, l.name]))}
-    </div>
-  );
 }
 
 // Top nav: Jobs | Firms | Insights | About, as on the other dataset sites. Insights opens the /insights overview and
@@ -161,7 +139,7 @@ function TopNav({ view, setView, onFirms }) {
           <li>{tab("table", "Jobs")}</li>
           <li>{tab("firms", "Firms")}</li>
           <li>{tab("insights", "Insights")}</li>
-          <li>{tab("about", "About the data")}</li>
+          <li className="dk-nav-end">{tab("about", "About the data")}</li>
         </ul>
       </div>
     </nav>
@@ -370,8 +348,6 @@ export default function App({ initialPage = null }) {
         />
         <TopNav view={view} setView={goView} onFirms={() => setSelectedFirm(null)} />
 
-        {view !== LONGEVITY.view && <LongevityBanner />}
-
         {from === "internships" && view === "table" && (
           <div className="dk-container int-back">
             <button type="button" className="int-backlink" onClick={() => goView("internships")}>
@@ -387,8 +363,8 @@ export default function App({ initialPage = null }) {
             <div className="home-intro">
               <h1 className="dk-h1">Quant jobs</h1>
               <p className="home-lede">
-                {jobs.length.toLocaleString("en-US")} open quant and tech roles at {boardFirms} hedge funds and trading firms, from their own
-                careers sites.
+                {jobs.length.toLocaleString("en-US")} open quant and tech roles at {boardFirms} hedge funds and trading firms, {addedInWeek(jobs).toLocaleString("en-US")} of
+                them added in the past 7 days.
               </p>
             </div>
             <form className="job-search" role="search" onSubmit={(e) => e.preventDefault()}>
@@ -431,7 +407,7 @@ export default function App({ initialPage = null }) {
                 setSelectedFirm(null);
               }}
             />
-            <JobLinks />
+            <HomeSections jobs={jobs} />
             </div>
           )}
           {view === "dashboard" && <Dashboard jobs={filteredJobs} firms={filteredFirms} stats={stats} filters={filterBar(JOB_FILTER_KEYS)} />}
@@ -465,7 +441,6 @@ export default function App({ initialPage = null }) {
               }
             />
           )}
-          {view === LONGEVITY.view && <PostingLongevity currentFirms={firms} />}
           {view === "insights" && <InsightsPage onOpen={goView} />}
           {view === "about" && <AboutPage />}
         </main>

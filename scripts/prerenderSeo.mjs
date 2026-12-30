@@ -66,7 +66,7 @@ const esc = (s) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-// Pull the built CSS bundle so pages inherit the site's Inter/Tailwind styling.
+// Pull the built CSS bundle so pages inherit the site's fonts and Tailwind styling.
 const cssHref = (() => {
   const m = fs.readFileSync(path.join(DIST, "index.html"), "utf8").match(/assets\/[^"]*\.css/);
   return m ? `${PREFIX}/${m[0]}` : null;
@@ -81,7 +81,7 @@ const fmtStars = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, ""
 
 const FIRM_TYPE_LABEL = {
   hedge_fund: "Hedge fund",
-  proprietary: "Prop trading & market making",
+  proprietary: "Prop trading and market making",
   asset_manager: "Asset manager",
   private_equity: "Private equity",
   sovereign_fund: "Sovereign wealth fund",
@@ -132,7 +132,7 @@ const firmLink = (name) => {
 // Static replica of the shared data-kit chrome (SiteHeader/GitHubButton/
 // SiteFooter markup mirrors src/kit/index.jsx). All .dk-* classes come from
 // the built CSS bundle linked below — the app imports kit.css, so these pages
-// inherit the exact site design (and self-hosted Inter) for free.
+// inherit the exact site design for free.
 const GH_ICON = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`;
 
 const siteHeader = `<header class="dk-header">
@@ -159,7 +159,7 @@ const seoNav = `<nav class="dk-nav" aria-label="Primary">
       <li><a href="${PREFIX}/">Jobs</a></li>
       <li><a href="${PREFIX}/?view=firms">Firms</a></li>
       <li><a href="${PREFIX}/insights">Insights</a></li>
-      <li><a href="${PREFIX}/about">About the data</a></li>
+      <li class="dk-nav-end"><a href="${PREFIX}/about">About the data</a></li>
     </ul>
   </div>
 </nav>`;
@@ -753,6 +753,7 @@ const CITY_GEO = {
   Chicago: { region: "IL", country: "US" },
   Boston: { region: "MA", country: "US" },
   "Bala Cynwyd (Philadelphia Area)": { locality: "Bala Cynwyd", region: "PA", country: "US" },
+  "Bala Cynwyd (Greater Philadelphia)": { locality: "Bala Cynwyd", region: "PA", country: "US" },
   Baltimore: { region: "MD", country: "US" },
   Miami: { region: "FL", country: "US" },
   "Newport Beach": { region: "CA", country: "US" },
@@ -1337,7 +1338,7 @@ const insightsNav = () => `<nav class="dk-nav" aria-label="Primary">
       <li><a href="${PREFIX}/">Jobs</a></li>
       <li><a href="${PREFIX}/?view=firms">Firms</a></li>
       <li><a href="${PREFIX}/insights" aria-current="true">Insights</a></li>
-      <li><a href="${PREFIX}/about">About the data</a></li>
+      <li class="dk-nav-end"><a href="${PREFIX}/about">About the data</a></li>
     </ul>
   </div>
 </nav>`;
@@ -1411,7 +1412,7 @@ ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no pu
 {
   const AI_TYPES = ["proprietary", "hedge_fund", "asset_manager"];
   const AI_TYPE_COLOR = { proprietary: "#f97316", hedge_fund: "#8b5cf6", asset_manager: "#10b981" };
-  const AI_TYPE_LABEL = { proprietary: "Prop trading & market making", hedge_fund: "Hedge fund", asset_manager: "Asset manager" };
+  const AI_TYPE_LABEL = { proprietary: "Prop trading and market making", hedge_fund: "Hedge fund", asset_manager: "Asset manager" };
   const SHORT = { "Hudson River Trading": "HRT", "Susquehanna (SIG)": "SIG", "Qube RT (QRT)": "QRT", "Balyasny Asset Management": "Balyasny", "Brookfield Asset Management": "Brookfield", "Stevens Capital Management": "Stevens Capital" };
   const MIN_FIRM = 30;
   const MIN_ROLE = 80;
@@ -1451,12 +1452,12 @@ ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no pu
     const both = (draw) => draw(false) + draw(true);
     const axisMax = (max) => Math.max(10, Math.ceil(max / 10) * 10);
     const svgText = (x, y, t, attrs = "") => `<text x="${x}" y="${y}" ${attrs}>${esc(t)}</text>`;
-    const FONT = `font-family="Inter, system-ui, sans-serif"`;
+    const FONT = `font-family="Atkinson Hyperlegible, arial, sans-serif"`;
 
     // Horizontal bars, one per row: label, bar, then the share and the count after the bar.
     const barChart = (rows, opts) => both((narrow) => barSvg(rows, opts, narrow));
     const barSvg = (rows, { label, color, title }, narrow) => {
-      const W = narrow ? 380 : 720, labelW = narrow ? 196 : 210, valueW = narrow ? 44 : 130, rowH = 30, top = 22, barH = 16;
+      const W = narrow ? 380 : 720, labelW = 222, valueW = narrow ? 44 : 130, rowH = 30, top = 22, barH = 16;
       const plotW = W - labelW - valueW;
       const max = axisMax(Math.max(...rows.map((r) => r.share)));
       const x = (v) => labelW + (v / max) * plotW;
@@ -1655,7 +1656,6 @@ for (const shell of [
   "stacks.html",
   "internships.html",
   "insights.html",
-  "posting-longevity.html",
   "about.html",
 ]) {
   const p = path.join(DIST, shell);
@@ -1706,11 +1706,6 @@ const SHELL_HEADS = {
   "insights.html": {
     title: fitTitle("Quant Hiring Insights"),
     description: "Quant job postings by role, tech stack, city and firm, with internships, open source and AI tools.",
-  },
-  "posting-longevity.html": {
-    title: fitTitle(INSIGHTS.find((i) => i.path === "posting-longevity").title),
-    description: "Of 440 job ads first seen from July to September 2026 at 27 quant firms, 306 appeared in all eight follow-up weeks.",
-    article: "posting-longevity",
   },
   "about.html": {
     title: fitTitle("About the Quant Jobs Data"),

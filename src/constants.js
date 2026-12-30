@@ -10,14 +10,14 @@ export const FIRM_TYPE_COLORS = {
 };
 
 export const FIRM_TYPE_LABELS = {
-  hedge_fund: "Hedge Fund",
+  hedge_fund: "Hedge fund",
   // Prop firms and market makers are one type: both trade only their own capital, and most prop firms make markets
   // (Jane Street, SIG, Akuna), so splitting them put the same business on two sides of a filter.
-  proprietary: "Prop Trading & Market Making",
+  proprietary: "Prop trading and market making",
   bank: "Bank",
-  asset_manager: "Asset Manager",
-  private_equity: "Private Equity",
-  sovereign_fund: "Sovereign Wealth Fund",
+  asset_manager: "Asset manager",
+  private_equity: "Private equity",
+  sovereign_fund: "Sovereign wealth fund",
   consulting: "Consulting",
   other: "Other",
 };
@@ -40,19 +40,19 @@ export const ROLE_COLORS = {
 };
 
 export const ROLE_LABELS = {
-  quantitative_research: "Quant Research",
-  quantitative_trading: "Quant Trading",
-  quantitative_development: "Quant Development",
-  data_science: "Data Science",
-  machine_learning: "ML / AI",
-  software_engineering: "Software Engineering",
-  hft_systems: "HFT Systems",
+  quantitative_research: "Quant research",
+  quantitative_trading: "Quant trading",
+  quantitative_development: "Quant development",
+  data_science: "Data science",
+  machine_learning: "ML and AI",
+  software_engineering: "Software engineering",
+  hft_systems: "HFT systems",
   risk_management: "Risk",
-  portfolio_management: "Portfolio Management",
+  portfolio_management: "Portfolio management",
   operations: "Operations",
   compliance: "Compliance",
-  sales_trading: "Sales & Trading",
-  business_development: "Business Development",
+  sales_trading: "Sales and trading",
+  business_development: "Business development",
   other: "Other",
 };
 
@@ -66,7 +66,7 @@ export const SENIORITY_LABELS = {
   mid: "Mid",
   senior: "Senior",
   lead: "Lead",
-  vp_director: "VP/Director",
+  vp_director: "VP or director",
   executive: "Executive",
 };
 
