@@ -13,7 +13,7 @@ const seed = html => {
   return { ...page, data: JSON.parse(read(page.dataUrl.replace(/^\/quant\//, ''))) };
 };
 const home = read('index.html');
-assert.match(home, /<h1[^>]*>Quant jobs<\/h1>/);
+assert.match(home, /<h1[^>]*>Quant and tech jobs in finance<\/h1>/);
 assert.match(home, /<label[^>]*for="job-q"/, "the search field has a visible label");
 assert.match(home, /<table/);
 const publishedJobs = new Set(seed(home).data.jobs.map(job => job.slug));
@@ -86,7 +86,7 @@ assert.ok(read('location/miami/index.html').includes(`${miamiJobs.length} open q
 
 // One number of open quant and tech roles, wherever it is stated.
 const board = boardListings.length.toLocaleString();
-assert(home.replaceAll('<!-- -->', '').includes(`${board} open quant and tech roles`), 'the board states its count');
+assert(home.replaceAll('<!-- -->', '').includes(`${board} open roles at `), 'the board states its count');
 assert(read('hiring/index.html').includes(`${board} open quant and tech roles`), 'the firm ranking states the same count');
 assert(home.match(/<title>([^<]*)/)[1].includes(`${(Math.floor(boardListings.length / 100) * 100).toLocaleString()}+`));
 

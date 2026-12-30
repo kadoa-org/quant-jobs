@@ -361,10 +361,9 @@ export default function App({ initialPage = null }) {
           {view === "table" && (
             <div className="dk-container page">
             <div className="home-intro">
-              <h1 className="dk-h1">Quant jobs</h1>
+              <h1 className="dk-h1">Quant and tech jobs in finance</h1>
               <p className="home-lede">
-                {jobs.length.toLocaleString("en-US")} open quant and tech roles at {boardFirms} hedge funds and trading firms, {addedInWeek(jobs).toLocaleString("en-US")} of
-                them added in the past 7 days.
+                {jobs.length.toLocaleString("en-US")} open roles at {boardFirms} firms, {addedInWeek(jobs).toLocaleString("en-US")} new in the past 7 days
               </p>
             </div>
             <form className="job-search" role="search" onSubmit={(e) => e.preventDefault()}>
