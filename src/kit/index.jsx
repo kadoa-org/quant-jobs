@@ -7,6 +7,7 @@ import { SectionHeading } from "./figures.jsx";
 
 export * from "./figures.jsx";
 export * from "./about.jsx";
+export * from "./notes.jsx";
 
 // One table to rule them all.
 // columns: [{ key, header, align?: "left"|"right", width?, render?(row), sortable?, headerHint? }]

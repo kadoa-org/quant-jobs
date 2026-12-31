@@ -1,12 +1,12 @@
 import React from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
-import { ChartCard, SectionHeading, SiteFooter } from "./kit";
+import { AboutData, ChartCard, SiteFooter } from "./kit";
 import App from "./App";
 export { parseUrl } from "./App";
 export { readJobData } from "./jobData";
 export function renderPage(initialPage) { return renderToString(<App initialPage={initialPage} />); }
 
-// The kit's chart card and section heading as static markup, for the prerendered insight pages. `body` and `footer`
+// The kit's chart card and About section as static markup, for the prerendered insight pages. `body` and `footer`
 // are trusted HTML strings built by the prerender script.
 export function renderChartCard({ id, title, description, footer, body }) {
   return renderToStaticMarkup(
@@ -18,6 +18,7 @@ export function renderChartCard({ id, title, description, footer, body }) {
 
 export const renderSiteFooter = () => renderToStaticMarkup(<SiteFooter current="quant" />);
 
-export function renderSectionHeading(props) {
-  return renderToStaticMarkup(<SectionHeading {...props} />);
+// The "About the data" section of an insight page. `items` is its bullets as trusted HTML.
+export function renderAboutData(items) {
+  return renderToStaticMarkup(<AboutData>{"%ITEMS%"}</AboutData>).replace("%ITEMS%", () => items);
 }

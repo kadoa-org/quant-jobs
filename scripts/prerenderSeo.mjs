@@ -218,7 +218,6 @@ ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script
   .ai-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 6px;font-size:var(--dk-fs-s);color:var(--dk-muted)}
   .ai-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline}
   .ai-legend{margin-bottom:12px}
-  .ai-about{max-width:640px;margin:20px 0 0}.ai-about ul{list-style:disc;padding-left:20px;margin:0;display:grid;gap:12px;font-size:17px}
   /* vertical only — must not reset the .dk-container 0 15px side padding */
   .seo-main{padding-top:40px;padding-bottom:60px}
   @media (max-width:640px){.seo-main{padding-top:25px;padding-bottom:40px}}
@@ -1563,12 +1562,10 @@ ${emptyOrgs.length ? `<p class="dk-hint" style="margin-top:16px">Orgs with no pu
             `${named} of the ${asking.length} postings name a tool; ${claudeCode} of the Claude ones say Claude Code. The rest ask for AI tools in general.`,
             barChart(toolRows, { label: (r) => r.key, color: grey, title: (r) => `${r.key}: named in ${r.ask} of ${r.n} postings` }),
           ),
-          `<section class="ai-about">${renderer.renderSectionHeading({ title: "About the data" })}<ul>
-<li>Live postings from the firms' own careers pages, updated daily. Hedge funds, prop trading firms and asset managers only.</li>
+          renderer.renderAboutData(`<li>Live postings from the firms' own careers pages, updated daily. Hedge funds, prop trading firms and asset managers only.</li>
 <li>A posting counts when it requires or prefers using AI tools in the job. Building AI models doesn't count, and nor do notices that ban AI in interviews.</li>
 <li>A language model reads each posting's sentences about AI and decides. Tool names are matched in the text.</li>
-<li>Some firms reuse one template across many postings, so a single sentence can move a firm's share.</li>
-</ul></section>`,
+<li>Some firms reuse one template across many postings, so a single sentence can move a firm's share.</li>`),
         ].join("\n"),
         navHtml: insightsNav(),
         showCrumbs: false,

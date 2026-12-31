@@ -68,11 +68,11 @@ export default function HomeSections({ jobs }) {
         </ul>
       </TopicSection>
       <TopicSection title="Latest insights" href={at("insights")}>
-        <ul className="topic-cards">
+        <ul className="insight-list">
           {latest.map((i) => (
-            <li key={i.path} className="topic-card">
-              <h3 className="topic-card__title"><a href={at(i.path)}>{i.title}</a></h3>
-              <p className="topic-card__desc">{i.summary}</p>
+            <li key={i.path}>
+              <h3 className="insight-list__title"><a href={at(i.path)}>{i.title}</a></h3>
+              <p className="insight-list__summary">{i.summary}</p>
             </li>
           ))}
         </ul>

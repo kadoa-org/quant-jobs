@@ -257,3 +257,13 @@
   .dk-phase__tag { margin-right: 8px; padding: 0 6px; font-size: 13px; }
   .dk-phase__label { display: none; }
 }
+
+/* Insights as a news list: one column, a rule above each item, only the date in grey. */
+.insight-list { list-style: none; margin: 0; padding: 0; max-width: 640px; }
+.insight-list > li { margin: 0; border-top: 1px solid #cecece; padding: 10px 0 25px; }
+.insight-list > li:last-child { padding-bottom: 0; }
+.insight-list .insight-list__title { margin: 0; font-size: 19px; line-height: 1.32; font-weight: 700; }
+.insight-list .insight-list__title a { font-weight: 700; color: #1d70b8; }
+.insight-list .insight-list__title a:not(:hover):not(:focus) { text-decoration: none; }
+.insight-list .insight-list__summary { margin: 5px 0 0; font-size: 16px; line-height: 1.5; color: #0b0c0c; }
+.insight-list .insight-list__date { margin: 10px 0 0; font-size: 16px; line-height: 1.25; color: #505a5f; }
